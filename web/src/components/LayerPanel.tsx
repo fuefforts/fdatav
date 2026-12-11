@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useEditor } from '../store/editor'
 import { Icon, KindIcon } from './Icons'
 import { IconButton } from './ui'
+import { useHelp } from '../store/help'
+import { layerHelp, nodeHelp } from '../lib/helpContent'
 
 export function LayerPanel() {
   const doc = useEditor((s) => s.doc)
@@ -16,6 +18,9 @@ export function LayerPanel() {
   const moveLayer = useEditor((s) => s.moveLayer)
   const updateNodes = useEditor((s) => s.updateNodes)
   const setHover = useEditor((s) => s.setHover)
+  const datasets = useEditor((s) => s.datasets)
+  const showHelp = useHelp((s) => s.show)
+  const hideHelp = useHelp((s) => s.hide)
 
   const [renamingLayer, setRenamingLayer] = useState<string | null>(null)
   const [renamingNode, setRenamingNode] = useState<string | null>(null)
@@ -50,6 +55,15 @@ export function LayerPanel() {
                 className={`layer-item ${isActive ? 'active' : ''}`}
                 onClick={() => setActiveLayer(layer.id)}
                 onDoubleClick={() => setRenamingLayer(layer.id)}
+                onMouseEnter={(e) =>
+                  showHelp({
+                    el: e.currentTarget,
+                    content: layerHelp(layer, index, doc.layers.length),
+                    delay: 320,
+                    origin: 'layer',
+                  })
+                }
+                onMouseLeave={hideHelp}
               >
                 <IconButton
                   icon={layer.visible ? 'eye' : 'eyeOff'}
@@ -80,9 +94,7 @@ export function LayerPanel() {
                     }}
                   />
                 ) : (
-                  <span className="name" title={`${layer.name}${layer.description ? ' · ' + layer.description : ''}`}>
-                    {layer.name}
-                  </span>
+                  <span className="name">{layer.name}</span>
                 )}
                 <span className="count">{layer.nodes.length}</span>
                 <div style={{ display: 'flex' }} onClick={(e) => e.stopPropagation()}>
@@ -125,9 +137,19 @@ export function LayerPanel() {
                 className={`node-item ${selected ? 'selected' : ''} ${hoverId === node.id ? 'hover' : ''}`}
                 onClick={(e) => select([node.id], e.shiftKey || e.metaKey ? 'toggle' : 'replace')}
                 onDoubleClick={() => setRenamingNode(node.id)}
-                onMouseEnter={() => setHover(node.id)}
-                onMouseLeave={() => setHover(null)}
-                title={node.name}
+                onMouseEnter={(e) => {
+                  setHover(node.id)
+                  showHelp({
+                    el: e.currentTarget,
+                    content: nodeHelp(node, { layerName: activeLayer?.name, datasets }),
+                    delay: 380,
+                    origin: 'layer',
+                  })
+                }}
+                onMouseLeave={() => {
+                  setHover(null)
+                  hideHelp()
+                }}
               >
                 <span className="kind">
                   <KindIcon kind={node.kind} size={12} />

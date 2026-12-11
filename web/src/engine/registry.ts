@@ -34,29 +34,234 @@ export interface PaletteItem {
   group: '基础图形' | '数据组件' | '辅助元素'
   w: number
   h: number
+  /** 一句话卖点（原生 title 用） */
   hint: string
+  /** 悬停说明：这个组件到底解决什么问题 */
+  desc: string
+  /** 悬停说明：典型用法 */
+  use: string
+  /** 是否靠数据集驱动 */
+  needsData?: boolean
 }
 
 export const PALETTE: PaletteItem[] = [
-  { kind: 'rect', label: '矩形', group: '基础图形', w: 240, h: 120, hint: '带圆角/渐变/描边的面板块' },
-  { kind: 'ellipse', label: '椭圆', group: '基础图形', w: 160, h: 160, hint: '圆形光晕、指示点' },
-  { kind: 'line', label: '直线', group: '基础图形', w: 240, h: 24, hint: '分隔线、连接线,支持箭头' },
-  { kind: 'text', label: '文本', group: '基础图形', w: 280, h: 48, hint: '标题与说明文字' },
-  { kind: 'image', label: '图片', group: '基础图形', w: 320, h: 200, hint: '上传或外链图片' },
+  {
+    kind: 'rect',
+    label: '矩形',
+    group: '基础图形',
+    w: 240,
+    h: 120,
+    hint: '带圆角/渐变/描边的面板块',
+    desc: '矩形色块，支持渐变填充、圆角、描边、阴影和外发光，是大屏里最常用的「面」。',
+    use: '面板底板、卡片背景、色带分隔',
+  },
+  {
+    kind: 'ellipse',
+    label: '椭圆',
+    group: '基础图形',
+    w: 160,
+    h: 160,
+    hint: '圆形光晕、指示点',
+    desc: '圆形或椭圆，可叠渐变与发光，宽度高度不等就变成椭圆。',
+    use: '背景光晕、状态指示点、圆形头像框',
+  },
+  {
+    kind: 'line',
+    label: '直线',
+    group: '基础图形',
+    w: 240,
+    h: 24,
+    hint: '分隔线、连接线,支持箭头',
+    desc: '一条直线（横、竖或任意角度），可加箭头和虚线，粗细由描边宽度控制。',
+    use: '分隔线、流程连接线、强调下划线',
+  },
+  {
+    kind: 'text',
+    label: '文本',
+    group: '基础图形',
+    w: 280,
+    h: 48,
+    hint: '标题与说明文字',
+    desc: '纯文字节点，支持字号、字重、行高、对齐、字间距，也可以填充渐变。',
+    use: '标题、说明、单位注脚、数据标签',
+  },
+  {
+    kind: 'image',
+    label: '图片',
+    group: '基础图形',
+    w: 320,
+    h: 200,
+    hint: '上传或外链图片',
+    desc: '位图节点，可以上传本地图片或填外链 URL，支持圆角、等比裁切与外发光。',
+    use: 'logo、地图底图、产品/场景配图',
+  },
 
-  { kind: 'kpi', label: '指标卡', group: '数据组件', w: 220, h: 140, hint: '大数字 + 单位 + 同比趋势' },
-  { kind: 'barChart', label: '柱状图', group: '数据组件', w: 520, h: 300, hint: '纵向/横向对比' },
-  { kind: 'lineChart', label: '折线图', group: '数据组件', w: 520, h: 300, hint: '趋势曲线,支持面积与多系列' },
-  { kind: 'pieChart', label: '环形图', group: '数据组件', w: 420, h: 300, hint: '占比,可设内半径' },
-  { kind: 'radarChart', label: '雷达图', group: '数据组件', w: 380, h: 320, hint: '多维度评分对比' },
-  { kind: 'gauge', label: '仪表盘', group: '数据组件', w: 320, h: 240, hint: '刻度盘 + 指针,带分区色' },
-  { kind: 'table', label: '表格', group: '数据组件', w: 520, h: 280, hint: '明细列表,可格式化数值' },
-  { kind: 'progress', label: '进度条', group: '数据组件', w: 420, h: 240, hint: '占比进度列表' },
-  { kind: 'ticker', label: '滚动列表', group: '数据组件', w: 520, h: 240, hint: '实时滚动的告警/事件流' },
+  {
+    kind: 'kpi',
+    label: '指标卡',
+    group: '数据组件',
+    w: 220,
+    h: 140,
+    hint: '大数字 + 单位 + 同比趋势',
+    desc: '大字号数值 + 单位 + 同比/环比小标签，用来放大单个关键数字。',
+    use: '顶部核心指标区（今日通行、在线设备……）',
+    needsData: true,
+  },
+  {
+    kind: 'barChart',
+    label: '柱状图',
+    group: '数据组件',
+    w: 520,
+    h: 300,
+    hint: '纵向/横向对比',
+    desc: '柱状图，可横向/纵向、多系列、显示数值标签与网格，带入场动画。',
+    use: '区域销售额、分类数量对比',
+    needsData: true,
+  },
+  {
+    kind: 'lineChart',
+    label: '折线图',
+    group: '数据组件',
+    w: 520,
+    h: 300,
+    hint: '趋势曲线,支持面积与多系列',
+    desc: '折线图，可切平滑曲线与面积填充，支持多系列、网格与图例。',
+    use: '随时间变化的趋势（流量、通行量）',
+    needsData: true,
+  },
+  {
+    kind: 'pieChart',
+    label: '环形图',
+    group: '数据组件',
+    w: 420,
+    h: 300,
+    hint: '占比,可设内半径',
+    desc: '环形/饼图，内半径可调（调成 0 就是饼图），带引导线和图例。',
+    use: '占比结构（业务分布、渠道构成）',
+    needsData: true,
+  },
+  {
+    kind: 'radarChart',
+    label: '雷达图',
+    group: '数据组件',
+    w: 380,
+    h: 320,
+    hint: '多维度评分对比',
+    desc: '雷达图，把多个维度的评分摊在同一张图上做形状对比，可多系列叠加。',
+    use: '能力评估、多维度打分',
+    needsData: true,
+  },
+  {
+    kind: 'gauge',
+    label: '仪表盘',
+    group: '数据组件',
+    w: 320,
+    h: 240,
+    hint: '刻度盘 + 指针,带分区色',
+    desc: '半圆刻度盘 + 指针，可配分区色和中心读数，表达「在区间里的位置」。',
+    use: '健康度、达成率、在线率',
+    needsData: true,
+  },
+  {
+    kind: 'table',
+    label: '表格',
+    group: '数据组件',
+    w: 520,
+    h: 280,
+    hint: '明细列表,可格式化数值',
+    desc: '表格，表头固定、支持斑马纹和多列，数值可按列格式化。',
+    use: '明细排行、告警列表、工单清单',
+    needsData: true,
+  },
+  {
+    kind: 'progress',
+    label: '进度条',
+    group: '数据组件',
+    w: 420,
+    h: 240,
+    hint: '占比进度列表',
+    desc: '一组进度条，每行带标签、数值和彩色占比条，适合并列比较多个占比。',
+    use: '设备在线率、任务完成度、资源占用',
+    needsData: true,
+  },
+  {
+    kind: 'ticker',
+    label: '滚动列表',
+    group: '数据组件',
+    w: 520,
+    h: 240,
+    hint: '实时滚动的告警/事件流',
+    desc: '自动向上滚动的列表，行高与速度可调，数据刷新后无缝续滚。',
+    use: '实时告警、事件流、日志滚动',
+    needsData: true,
+  },
 
-  { kind: 'clock', label: '时钟', group: '辅助元素', w: 220, h: 64, hint: '当前时间与日期' },
-  { kind: 'deco', label: '科技面板', group: '辅助元素', w: 520, h: 300, hint: '面板边框 + 标题,可换装饰样式' },
+  {
+    kind: 'clock',
+    label: '时钟',
+    group: '辅助元素',
+    w: 220,
+    h: 64,
+    hint: '当前时间与日期',
+    desc: '走时的时钟，可显示日期、星期，字号与强调色可调。',
+    use: '右上角时间显示、夜间模式切换提示',
+  },
+  {
+    kind: 'deco',
+    label: '科技面板',
+    group: '辅助元素',
+    w: 520,
+    h: 300,
+    hint: '面板边框 + 标题,可换装饰样式',
+    desc: '科技感容器：面板边框 + 四角 / 标题 / 扫描线等装饰，样式可切换，本身不承载数据。',
+    use: '给图表做视觉容器、画面分区',
+  },
 ]
+
+/* ------------------------------------------------------------------ *
+ * 组件说明（悬停解释）—— 组件库之外的 kind 也在这里登记
+ * ------------------------------------------------------------------ */
+
+const EXTRA_KIND_INFO: Record<string, Omit<KindInfo, 'kind' | 'fromPalette'>> = {
+  group: {
+    label: '分组',
+    group: '容器',
+    desc: '把多个元素打包成一个整体（分组），移动、缩放、旋转都一起走。',
+    use: '把一张卡片的底板 + 标题 + 图表绑在一起',
+  },
+}
+
+export interface KindInfo {
+  kind: NodeKind | string
+  label: string
+  group?: string
+  desc: string
+  use?: string
+  needsData?: boolean
+  defaultSize?: { w: number; h: number }
+  /** 是否来自左侧组件库 */
+  fromPalette: boolean
+}
+
+/** 按 kind 取说明文案：组件库优先，其次分组等内置类型 */
+export function kindInfo(kind: NodeKind | string): KindInfo {
+  const item = PALETTE.find((p) => p.kind === kind)
+  if (item) {
+    return {
+      kind: item.kind,
+      label: item.label,
+      group: item.group,
+      desc: item.desc,
+      use: item.use,
+      needsData: item.needsData,
+      defaultSize: { w: item.w, h: item.h },
+      fromPalette: true,
+    }
+  }
+  const extra = EXTRA_KIND_INFO[kind]
+  if (extra) return { kind, ...extra, fromPalette: false }
+  return { kind, label: String(kind), desc: '自定义元素。', fromPalette: false }
+}
 
 /* ------------------------------------------------------------------ *
  * 默认属性

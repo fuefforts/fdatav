@@ -7,6 +7,8 @@ import { renderStage, handlePoints, toScreen, toWorld, type Viewport } from '../
 import { DEG, nodeCenter, normalizeAngle, localToWorld, worldToLocal, round, nodeAABB } from '../engine/geometry'
 import { hitTest, findNodeInDoc } from '../engine/hit'
 import { computeSnap } from '../engine/geometry'
+import { useHelp } from '../store/help'
+import { nodeHelp } from '../lib/helpContent'
 
 type Drag =
   | {
@@ -54,6 +56,41 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
   const showRulers = useEditor((s) => (editor ? s.showRulers : false))
   const snapEnabled = useEditor((s) => s.snapEnabled)
   const gridSnap = useEditor((s) => s.gridSnap)
+  const hoverId = useEditor((s) => (editor ? s.hoverId : null))
+
+  // 画布悬停解释：指针最后一次位置（卡片钉在指针旁边，不跟手重绘）
+  const pointerRef = useRef<{ x: number; y: number } | null>(null)
+  const pointerInsideRef = useRef(false)
+  const showHelp = useHelp((s) => s.show)
+  const hideHelp = useHelp((s) => s.hide)
+
+  useEffect(() => {
+    if (!editor) return
+    const st = useEditor.getState()
+    // 指针不在画布上（例如在左侧图层列表里悬停）时，不要抢别人的说明卡
+    if (!pointerInsideRef.current) {
+      if (useHelp.getState().tip?.origin === 'canvas') hideHelp()
+      return
+    }
+    if (!hoverId || dragRef.current || spaceRef.current) {
+      hideHelp()
+      return
+    }
+    const found = findNodeInDoc(st.doc, hoverId)
+    const p = pointerRef.current
+    if (!found || !p) {
+      hideHelp()
+      return
+    }
+    showHelp({
+      rect: { left: p.x + 16, top: p.y + 10, width: 0, height: 0 },
+      content: nodeHelp(found.node, { layerName: found.layer.name, datasets: st.datasets }),
+      delay: 460,
+      placement: 'right',
+      pinned: true,
+      origin: 'canvas',
+    })
+  }, [hoverId, editor, showHelp, hideHelp])
 
   const getVp = useCallback((): Viewport => {
     const s = useEditor.getState()
@@ -199,6 +236,7 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!
     if (!editor) return
+    hideHelp()
     canvas.setPointerCapture(e.pointerId)
     const s = useEditor.getState()
 
@@ -290,6 +328,8 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
 
     if (!drag) {
       // hover 高亮 + 光标
+      pointerRef.current = { x: e.clientX, y: e.clientY }
+      pointerInsideRef.current = true
       const hit = hitTest(s.doc, world, { slop: 4 })
       const id = hit ? (e.altKey ? hit.path[hit.path.length - 1] : hit.path[0]) : null
       if (s.hoverId !== id) s.setHover(id)
@@ -526,6 +566,13 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={() => {
+          if (!editor) return
+          pointerRef.current = null
+          pointerInsideRef.current = false
+          hideHelp()
+          useEditor.getState().setHover(null)
+        }}
         onWheel={onWheel}
         onDoubleClick={onDoubleClick}
         onContextMenu={(e) => {

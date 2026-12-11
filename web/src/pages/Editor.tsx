@@ -3,6 +3,7 @@ import { useEditor } from '../store/editor'
 import { useDataStore } from '../store/data'
 import { api } from '../api'
 import { CanvasStage } from '../components/CanvasStage'
+import { HoverHelp } from '../components/HoverHelp'
 import { TopBar } from '../components/TopBar'
 import { Palette } from '../components/Palette'
 import { LayerPanel } from '../components/LayerPanel'
@@ -12,6 +13,7 @@ import { Icon } from '../components/Icons'
 import { goList } from '../router'
 import { makeThumbnail } from '../lib/thumbnail'
 import { useSceneData } from '../hooks/useSceneData'
+import { useHelp } from '../store/help'
 
 export function EditorPage({ id }: { id: string }) {
   const [loading, setLoading] = useState(true)
@@ -21,6 +23,9 @@ export function EditorPage({ id }: { id: string }) {
   const [toast, setToast] = useState<string | null>(null)
   const savingRef = useRef(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showHelp = useHelp((s) => s.show)
+  const hideHelp = useHelp((s) => s.hide)
 
   const doc = useEditor((s) => s.doc)
   const loaded = useEditor((s) => s.loaded)
@@ -244,15 +249,57 @@ export function EditorPage({ id }: { id: string }) {
 
   return (
     <div className="editor">
+      <HoverHelp />
       <TopBar onSave={() => save(true)} onOpenDatasets={() => setShowDs(true)} />
 
       <div className="main">
         <div className="sidebar">
           <div className="tabs">
-            <button className={`tab ${leftTab === 'palette' ? 'active' : ''}`} onClick={() => setLeftTab('palette')}>
+            <button
+              className={`tab ${leftTab === 'palette' ? 'active' : ''}`}
+              onClick={() => setLeftTab('palette')}
+              onMouseEnter={(e) => {
+                const el = e.currentTarget
+                showHelp({
+                  el,
+                  delay: 420,
+                  content: {
+                    kicker: '左侧面板',
+                    title: '组件库',
+                    icon: <Icon name="shapes" size={16} />,
+                    desc: '16 种可加入画布的组件，分三组：基础图形负责「面」，数据组件负责业务数字，辅助元素负责氛围。',
+                    rows: [{ k: '用法', v: '点一下 → 按默认尺寸加到当前图层中心' }],
+                    note: '鼠标停在任何组件上，都能看到它具体是干什么的。',
+                  },
+                })
+              }}
+              onMouseLeave={hideHelp}
+            >
               <Icon name="shapes" size={13} /> 组件
             </button>
-            <button className={`tab ${leftTab === 'layers' ? 'active' : ''}`} onClick={() => setLeftTab('layers')}>
+            <button
+              className={`tab ${leftTab === 'layers' ? 'active' : ''}`}
+              onClick={() => setLeftTab('layers')}
+              onMouseEnter={(e) => {
+                const el = e.currentTarget
+                showHelp({
+                  el,
+                  delay: 420,
+                  content: {
+                    kicker: '左侧面板',
+                    title: '图层面板',
+                    icon: <Icon name="layers" size={16} />,
+                    desc: '图层是绘制单元：列表越靠下的图层越先画（压在最底下），同一图层里靠后的元素也画在上面。',
+                    rows: [
+                      { k: '当前', v: `${doc.layers.length} 个图层` },
+                      { k: '操作', v: '单击切换图层 · 双击改名 · 眼睛隐藏 · 锁头锁定' },
+                    ],
+                    note: '悬停图层或元素可查看它们各自的作用。',
+                  },
+                })
+              }}
+              onMouseLeave={hideHelp}
+            >
               <Icon name="layers" size={13} /> 图层
             </button>
           </div>
