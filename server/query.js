@@ -1,4 +1,4 @@
-import { db, quoteIdent } from './db.js'
+import { pool, quoteIdent } from './db.js'
 
 const MAX_ROWS = 2000
 
@@ -17,8 +17,12 @@ export function assertReadOnly(sqlRaw) {
   // 拒绝多语句
   const body = stripped.replace(/;\s*$/, '')
   if (body.includes(';')) throw new HttpError(400, '一次只能执行一条查询语句')
-  if (/\b(insert|update|delete|drop|alter|create|replace|attach|pragma|vacuum)\b/i.test(body)) {
+  if (/\b(insert|update|delete|drop|alter|create|replace|attach|pragma|vacuum|truncate)\b/i.test(body)) {
     throw new HttpError(400, '查询中包含写操作关键字,已被拒绝')
+  }
+  // MySQL 特有的危险函数 / 落盘语法
+  if (/\b(into\s+outfile|into\s+dumpfile|load_file|benchmark|sleep)\s*\(?/i.test(body)) {
+    throw new HttpError(400, '查询中包含不允许的函数或语法')
   }
   let final = body
   if (!/\blimit\b/i.test(final)) final += ` LIMIT ${MAX_ROWS}`
@@ -59,9 +63,9 @@ export function toFrame(rows, source) {
   return { columns, rows: normalized, source, fetchedAt: Date.now() }
 }
 
-export function runSql(sql, source = 'sql') {
+export async function runSql(sql, source = 'sql') {
   const safe = assertReadOnly(sql)
-  const rows = db.prepare(safe).all()
+  const [rows] = await pool.query(safe)
   return toFrame(rows, source)
 }
 
@@ -142,26 +146,32 @@ export function runSim(dataset) {
   return { columns, rows, source: `sim:${dataset.name}`, fetchedAt: Date.now() }
 }
 
-export function runDataset(dataset) {
+export async function runDataset(dataset) {
   if (dataset.type === 'sim') return runSim(dataset)
   return runSql(dataset.sql, dataset.name)
 }
 
-export function listTables() {
-  const rows = db
-    .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .all()
-  return rows
-    .filter((r) => !['screens', 'datasets', 'assets'].includes(r.name))
-    .map((r) => {
-      const cols = db.prepare(`PRAGMA table_info(${quoteIdent(r.name)})`).all()
-      const c = db.prepare(`SELECT COUNT(*) AS c FROM ${quoteIdent(r.name)}`).get()
-      return {
-        name: r.name,
-        rows: Number(c?.c ?? 0),
-        columns: cols.map((x) => ({ name: x.name, type: x.type })),
-      }
+export async function listTables() {
+  const [tables] = await pool.query(
+    `SELECT table_name AS name FROM information_schema.tables
+     WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name`
+  )
+  const out = []
+  for (const t of tables) {
+    if (['screens', 'datasets', 'assets'].includes(t.name)) continue
+    const [cols] = await pool.query(
+      `SELECT column_name AS name, data_type AS type FROM information_schema.columns
+       WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position`,
+      [t.name]
+    )
+    const [cnt] = await pool.query(`SELECT COUNT(*) AS c FROM ${quoteIdent(t.name)}`)
+    out.push({
+      name: t.name,
+      rows: Number(cnt[0]?.c ?? 0),
+      columns: cols.map((x) => ({ name: x.name, type: x.type })),
     })
+  }
+  return out
 }
 
 export class HttpError extends Error {

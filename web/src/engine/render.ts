@@ -7,6 +7,9 @@ import { clamp, easeOutCubic } from './geometry'
 
 export interface Viewport {
   scale: number
+  /** 非等比缩放（发布页「拉伸铺满」用）：不给则等于 scale */
+  sx?: number
+  sy?: number
   tx: number
   ty: number
 }
@@ -54,13 +57,15 @@ export function renderStage(
   ctx.fillRect(0, 0, width, height)
 
   ctx.save()
+  const sxx = vp.sx ?? vp.scale
+  const syy = vp.sy ?? vp.scale
   ctx.translate(vp.tx, vp.ty)
-  ctx.scale(vp.scale, vp.scale)
+  ctx.scale(sxx, syy)
 
   // 画板投影
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.55)'
-  ctx.shadowBlur = 40 / vp.scale
+  ctx.shadowBlur = 40 / Math.min(sxx, syy)
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, doc.width, doc.height)
   ctx.restore()
@@ -70,7 +75,7 @@ export function renderStage(
   ctx.rect(0, 0, doc.width, doc.height)
   ctx.clip()
 
-  drawBackground(ctx, doc)
+  drawBackground(ctx, doc, env)
   if (opts.showGrid) drawGrid(ctx, doc, vp)
 
   for (const layer of doc.layers) {
@@ -91,7 +96,7 @@ export function renderStage(
   const topLeft = toScreen(vp, { x: 0, y: 0 })
   ctx.strokeStyle = 'rgba(90,140,200,0.35)'
   ctx.lineWidth = 1
-  ctx.strokeRect(topLeft.x - 0.5, topLeft.y - 0.5, doc.width * vp.scale + 1, doc.height * vp.scale + 1)
+  ctx.strokeRect(topLeft.x - 0.5, topLeft.y - 0.5, doc.width * sxx + 1, doc.height * syy + 1)
   ctx.restore()
 
   if (!env.editor) return
@@ -99,13 +104,16 @@ export function renderStage(
   if (opts.showRulers) drawRulers(ctx, doc, vp, opts)
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D, doc: ScreenDoc) {
+function drawBackground(ctx: CanvasRenderingContext2D, doc: ScreenDoc, env: RenderEnv) {
   const bg = doc.background
   if (bg.type === 'image' && bg.src) {
-    const img = (ctx.canvas as any).__bgImage as HTMLImageElement | undefined
-    if (img && img.complete) {
+    // 图片背景：用渲染环境的图片缓存，加载完成后下一帧自然出现
+    const img = env.image.get(bg.src)
+    if (img && img.width && img.height) {
       const scale = Math.max(doc.width / img.width, doc.height / img.height)
-      ctx.drawImage(img, 0, 0, img.width * scale, img.height * scale)
+      const dw = img.width * scale
+      const dh = img.height * scale
+      ctx.drawImage(img, (doc.width - dw) / 2, (doc.height - dh) / 2, dw, dh)
     } else {
       ctx.fillStyle = '#050B17'
       ctx.fillRect(0, 0, doc.width, doc.height)

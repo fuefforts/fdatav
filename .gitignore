@@ -8,3 +8,6 @@ data/*.db-shm
 *.log
 
 .npm-cache
+
+web/public/assets/
+data/mysql.json

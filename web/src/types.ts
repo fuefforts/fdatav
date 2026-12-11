@@ -79,9 +79,18 @@ export type NodeKind =
   | 'ticker'
   | 'clock'
   | 'deco'
+  | 'topology'
+  | 'funnel'
+  | 'liquid'
+  | 'flip'
+  | 'scatter'
+  | 'wordCloud'
+  | 'statusLight'
+  | 'scene2d'
 
 export const SHAPE_KINDS: NodeKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'group']
 export const WIDGET_KINDS: NodeKind[] = [
+  'scene2d',
   'kpi',
   'barChart',
   'lineChart',
@@ -93,6 +102,13 @@ export const WIDGET_KINDS: NodeKind[] = [
   'ticker',
   'clock',
   'deco',
+  'topology',
+  'funnel',
+  'liquid',
+  'flip',
+  'scatter',
+  'wordCloud',
+  'statusLight',
 ]
 
 export interface DataBinding {
@@ -210,6 +226,108 @@ export interface DataFrame {
   /** 数据来源描述,展示用 */
   source?: string
   fetchedAt?: number
+}
+
+export interface MarketItem {
+  id: string
+  name: string
+  image: string
+  category: string
+  view: number
+  star: number
+  ownerName: string
+  updatedAt: string
+}
+
+export interface LocalTemplateMeta {
+  id: string
+  name: string
+  category: string
+  image: string
+  views: number
+  stars: number
+  owner: string
+  width: number
+  height: number
+  nodes: number
+  updatedAt: string
+}
+
+export interface Scene2dMeta {
+  id: string
+  name: string
+  category: string
+  preview: string
+  views: number
+  stars: number
+  price: string
+  owner: string
+  width: number
+  height: number
+  nodes: number
+  updatedAt: string
+}
+
+export interface MarketImportStatus {
+  running: boolean
+  scope: string | null
+  phase: string
+  done: number
+  total: number
+  added: number
+  skipped: number
+  errors: number
+  bytes: number
+  startedAt: number
+  finishedAt: number
+  lastError: string
+}
+
+export interface MarketImage {
+  url: string
+  name: string
+  kind: string
+  count: number
+}
+
+export interface MarketDetail {
+  id: string
+  name: string
+  image: string
+  width: number
+  height: number
+  updatedAt: string
+  ownerName: string
+  category: string
+  stats: { pens: number; withImage: number; images: number }
+  images: MarketImage[]
+  cached?: boolean
+}
+
+export interface MarketIcon {
+  id: string
+  name: string
+  fullname: string
+  category: string
+  svg: string
+  image: string
+}
+
+export interface MarketIconCategory {
+  key: string
+  label: string
+  count: number
+}
+
+export interface AssetMeta {
+  id: string
+  name: string
+  mime: string
+  size: number
+  url: string
+  /** 来源地址 / 图标来源，用于重复导入去重 */
+  source?: string
+  createdAt: string
 }
 
 export interface Dataset {

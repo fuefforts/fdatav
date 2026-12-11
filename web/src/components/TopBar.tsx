@@ -1,7 +1,9 @@
 import { useEditor } from '../store/editor'
-import { goList, goView } from '../router'
+import { goList, goView, publishUrl } from '../router'
 import { Icon } from './Icons'
 import { useHelp } from '../store/help'
+import { ConfirmDialog } from './ui'
+import { useState } from 'react'
 
 export function TopBar({
   onSave,
@@ -31,6 +33,10 @@ export function TopBar({
   const ungroup = useEditor((s) => s.ungroup)
   const showHelp = useHelp((s) => s.show)
   const hideHelp = useHelp((s) => s.hide)
+  const clearCanvas = useEditor((s) => s.clearCanvas)
+  const fitToCanvas = useEditor((s) => s.fitToCanvas)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const nodeCount = doc.layers.reduce((a, l) => a + l.nodes.length, 0)
 
   const canGroup = selectedIds.length >= 2
   const canUngroup = useEditor((s) =>
@@ -158,15 +164,109 @@ export function TopBar({
 
       <div className="spacer" />
 
+      <button
+        className="btn ghost"
+        onClick={fitToCanvas}
+        disabled={!nodeCount}
+        title="铺满画布：把当前所有元素等比缩放并居中，填满整屏"
+        onMouseEnter={(e) =>
+          showHelp({
+            el: e.currentTarget,
+            delay: 420,
+            origin: 'toolbar',
+            content: {
+              kicker: '画布',
+              title: '铺满画布',
+              icon: <Icon name="fit" size={16} />,
+              desc: '量出所有元素的外框，等比缩放到画布内并居中，字号和描边一起缩放。导入模板后画面只占一角时，点一下就能填满。',
+              rows: [
+                { k: '范围', v: '当前大屏全部图层 · 共 ' + nodeCount + ' 个元素' },
+                { k: '可撤销', v: '⌘Z 可以还原缩放前的排版' },
+              ],
+              note: '只想放大某一块？选中元素后拖角点缩放即可，不会动到其它元素。',
+            },
+          })
+        }
+        onMouseLeave={hideHelp}
+      >
+        <Icon name="fit" size={15} /> 铺满画布
+      </button>
+
+      <button
+        className="btn ghost"
+        onClick={() => setConfirmClear(true)}
+        disabled={!nodeCount}
+        title="清空画布：删除当前大屏的所有元素（图层保留，可撤销）"
+        onMouseEnter={(e) =>
+          showHelp({
+            el: e.currentTarget,
+            delay: 420,
+            origin: 'toolbar',
+            content: {
+              kicker: '画布',
+              title: '清空画布',
+              icon: <Icon name="trash" size={16} />,
+              desc: '删除当前大屏所有图层里的元素，图层本身保留；执行前会再确认一次，误操作可以 ⌘Z 撤销。',
+              rows: [{ k: '范围', v: '全部图层 · 共 ' + nodeCount + ' 个元素' }],
+              note: '只想清一个图层？在「图层」面板里选中该层，用属性面板里的删除元素，或直接清空整屏重来。',
+            },
+          })
+        }
+        onMouseLeave={hideHelp}
+      >
+        <Icon name="trash" size={15} /> 清空
+      </button>
+
       <button className="btn" onClick={onOpenDatasets} title="管理本地 SQLite 数据源">
         <Icon name="database" size={14} /> 数据源
       </button>
-      <button className="btn" onClick={() => screenId && goView(screenId)} title="全屏预览">
+      <button className="btn" onClick={() => screenId && goView(screenId)} title="全屏预览（带按钮，可回编辑器）">
         <Icon name="play" size={14} /> 预览
+      </button>
+      <button
+        className="btn"
+        onClick={() => screenId && window.open(publishUrl(screenId), '_blank')}
+        disabled={!screenId}
+        title="发布：打开就是纯预览页（没有任何按钮），地址可直接分享/嵌到 iframe"
+        onMouseEnter={(e) =>
+          showHelp({
+            el: e.currentTarget,
+            delay: 420,
+            origin: 'toolbar',
+            content: {
+              kicker: '分享',
+              title: '发布链接',
+              icon: <Icon name="external" size={16} />,
+              desc: '生成一个干净的观看地址 /p/<大屏ID>：整页只有大屏画面，没有工具栏、没有按钮，适合发给别人或挂到 iframe 里。',
+              rows: [{ k: '地址', v: screenId ? publishUrl(screenId) : '保存后生成' }],
+              note: '预览页右上角的「发布」按钮也能一键复制这个地址。',
+            },
+          })
+        }
+        onMouseLeave={hideHelp}
+      >
+        <Icon name="external" size={14} /> 发布
       </button>
       <button className={`btn primary`} onClick={onSave} disabled={state === 'saving'}>
         <Icon name="save" size={14} /> 保存
       </button>
+
+      {confirmClear && (
+        <ConfirmDialog
+          title="清空画布？"
+          danger
+          confirmText={`清空 ${nodeCount} 个元素`}
+          message={
+            <>
+              将删除当前大屏所有图层里的 <b>{nodeCount}</b> 个元素，图层会保留。
+              <br />
+              这个操作可以用 <span className="kbd">⌘Z</span> 撤销。
+            </>
+          }
+          onConfirm={clearCanvas}
+          onClose={() => setConfirmClear(false)}
+        />
+      )}
     </div>
   )
 }

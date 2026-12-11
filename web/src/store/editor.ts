@@ -71,6 +71,10 @@ export interface EditorState {
 
   /* ---- 节点 ---- */
   addNode: (kind: SceneNode['kind'], box?: Partial<{ x: number; y: number; w: number; h: number }>, layerId?: string) => string | null
+  /** 清空画布：删除所有图层里的元素（图层保留，可撤销） */
+  clearCanvas: () => void
+  /** 清空指定图层里的元素 */
+  clearLayer: (layerId: string) => void
   updateNodes: (ids: string[], mutator: (n: SceneNode) => void, opts?: { history?: boolean }) => void
   updateNode: (id: string, patch: Partial<SceneNode>, opts?: { history?: boolean }) => void
   updateProps: (id: string, patch: Record<string, any>) => void
@@ -89,6 +93,7 @@ export interface EditorState {
   ungroup: () => void
   /** 组内元素挪动后，重算组的包围盒（视觉位置不变，不单独记历史） */
   fitGroupToChildren: (groupId: string) => void
+  fitToCanvas: () => void
   moveNodeToLayer: (nodeId: string, layerId: string) => void
 
   /* ---- 图层 ---- */
@@ -396,6 +401,25 @@ export const useEditor = create<EditorState>((set, get) => {
         }
       }, opts?.history !== false),
 
+    clearCanvas: () => {
+      const s = get()
+      if (!s.doc.layers.some((l) => l.nodes.length)) return
+      commit((doc) => {
+        for (const layer of doc.layers) layer.nodes = []
+      })
+      set({ selectedIds: [], hoverId: null })
+    },
+
+    clearLayer: (layerId) => {
+      const layer = get().doc.layers.find((l) => l.id === layerId)
+      if (!layer || !layer.nodes.length) return
+      commit((doc) => {
+        const target = doc.layers.find((l) => l.id === layerId)
+        if (target) target.nodes = []
+      })
+      set({ selectedIds: [], hoverId: null })
+    },
+
     deleteSelected: () => {
       const ids = new Set(get().selectedIds)
       if (!ids.size) return
@@ -657,6 +681,55 @@ export const useEditor = create<EditorState>((set, get) => {
         g.w = maxX - minX
         g.h = maxY - minY
       }, false),
+
+    fitToCanvas: () =>
+      commit((doc) => {
+        const margin = 24
+        const tops: SceneNode[] = []
+        for (const l of doc.layers) for (const n of l.nodes) tops.push(n)
+        if (!tops.length) return
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (const n of tops) {
+          minX = Math.min(minX, n.x)
+          minY = Math.min(minY, n.y)
+          maxX = Math.max(maxX, n.x + n.w)
+          maxY = Math.max(maxY, n.y + n.h)
+        }
+        const bw = Math.max(1, maxX - minX)
+        const bh = Math.max(1, maxY - minY)
+        const scale = Math.min((doc.width - margin * 2) / bw, (doc.height - margin * 2) / bh)
+        if (!Number.isFinite(scale) || scale <= 0) return
+        const offX = (doc.width - bw * scale) / 2
+        const offY = (doc.height - bh * scale) / 2
+        const scaleProps = (n: SceneNode, k: number) => {
+          if (n.kind === 'text' && n.props) {
+            n.props = { ...n.props, fontSize: Math.max(8, Math.round((Number(n.props.fontSize) || 14) * k)) }
+          }
+          if (n.style && Number(n.style.strokeWidth) > 0) {
+            n.style.strokeWidth = Math.max(0.5, Math.round(Number(n.style.strokeWidth) * k * 10) / 10)
+          }
+          if (n.children?.length) for (const c of n.children) scaleProps(c, k)
+        }
+        for (const n of tops) {
+          n.x = Math.round((n.x - minX) * scale + offX)
+          n.y = Math.round((n.y - minY) * scale + offY)
+          n.w = Math.max(1, Math.round(n.w * scale))
+          n.h = Math.max(1, Math.round(n.h * scale))
+          scaleProps(n, scale)
+          // 组内元素是组本地坐标，跟着一起缩放
+          if (n.children?.length) {
+            for (const c of n.children) {
+              c.x = Math.round(c.x * scale)
+              c.y = Math.round(c.y * scale)
+              c.w = Math.max(1, Math.round(c.w * scale))
+              c.h = Math.max(1, Math.round(c.h * scale))
+            }
+          }
+        }
+      }),
 
     ungroup: () => {
       const s = get()

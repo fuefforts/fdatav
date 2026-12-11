@@ -668,6 +668,15 @@ input[type='color']::-webkit-color-swatch {
   height: 100%;
   touch-action: none;
 }
+
+/* 动图（GIF/APNG/动态 WebP）叠在画布上，canvas 只画静态首帧 */
+.stage-anim {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
 .text-editor {
   position: absolute;
   z-index: 30;
@@ -1191,9 +1200,16 @@ input[type='color']::-webkit-color-swatch {
   inset: 0;
   background: #000;
   display: flex;
-  align-items: center;
+  /* 关键：撑满窗口，不要按内容居中（否则 canvas 会缩成内容高度，出现上下留白） */
+  align-items: stretch;
   justify-content: center;
   overflow: hidden;
+}
+
+.viewer > .stage-wrap {
+  width: 100%;
+  height: 100%;
+  align-self: stretch;
 }
 .viewer-exit {
   position: fixed;
@@ -1404,4 +1420,436 @@ input[type='color']::-webkit-color-swatch {
 .node-item.depth-2,
 .node-item.depth-3 {
   opacity: 0.92;
+}
+
+/* ---------------------------------------------------------------- *
+ * 拓扑结构编辑器
+ * ---------------------------------------------------------------- */
+.topo-grid {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.topo-grid.nodes {
+  grid-template-columns: 1.3fr 1fr 56px 56px 0.85fr 56px 1.6fr 24px;
+}
+.topo-grid.links {
+  grid-template-columns: 1fr 16px 1fr 0.9fr 1.2fr 24px;
+}
+.topo-grid.head {
+  font-size: 10px;
+  color: var(--text-3);
+  margin-bottom: 4px;
+}
+.topo-grid .input,
+.topo-grid .select {
+  height: 26px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+.topo-grid .icon-btn {
+  width: 24px;
+  height: 26px;
+}
+
+/* 危险操作：默认就带红色，别等 hover 才看出来 */
+.btn.danger {
+  color: #ff9a9a;
+  border-color: rgba(255, 107, 107, 0.42);
+  background: rgba(255, 107, 107, 0.08);
+}
+
+/* ---------------------------------------------------------------- *
+ * 图片素材库
+ * ---------------------------------------------------------------- */
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+.asset-item {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-2);
+  padding: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.asset-item:hover {
+  border-color: var(--accent);
+  background: rgba(46, 155, 255, 0.08);
+}
+.asset-item img {
+  display: block;
+  width: 100%;
+  height: 62px;
+  object-fit: contain;
+}
+.asset-item .name {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-item .del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+  background: rgba(6, 12, 22, 0.75);
+}
+.asset-item:hover .del {
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- *
+ * 素材市场
+ * ---------------------------------------------------------------- */
+.market-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.market-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(360px, 60vw);
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  color: var(--text-3);
+}
+.market-search .input {
+  border: none;
+  background: transparent;
+  height: 30px;
+  padding: 0;
+}
+.market-search .input:focus {
+  outline: none;
+}
+.market-chipbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.market-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.market-chip:hover {
+  border-color: #33507a;
+  color: var(--text);
+}
+.market-chip.active {
+  border-color: var(--accent);
+  background: rgba(46, 155, 255, 0.16);
+  color: #fff;
+}
+.market-chip .count {
+  font-size: 10px;
+  opacity: 0.6;
+}
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.market-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-1);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.18s;
+}
+.market-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+.market-thumb {
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: #050b17;
+  overflow: hidden;
+}
+.market-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s;
+}
+.market-card:hover .market-thumb img {
+  transform: scale(1.04);
+}
+.market-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+.market-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.market-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.market-meta .tag {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(51, 225, 237, 0.12);
+  color: var(--cyan);
+}
+.market-actions {
+  margin-top: auto;
+  display: flex;
+  gap: 6px;
+  padding-top: 4px;
+}
+.market-batch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.empty-market {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 60px 0;
+  color: var(--text-3);
+}
+
+/* 模板详情 + 图标库 */
+.market-foot-hint {
+  margin-top: 18px;
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: center;
+}
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 18px;
+}
+.detail-preview img {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  display: block;
+  background: #050b17;
+}
+.detail-assets {
+  min-width: 0;
+}
+.detail-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.detail-image {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-2);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.detail-image:hover {
+  border-color: #33507a;
+}
+.detail-image .thumb {
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #050b17;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.detail-image .thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.detail-image .name {
+  font-size: 11px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-image .sub {
+  font-size: 10px;
+  color: var(--text-3);
+}
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+}
+.icon-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-1);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+.icon-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.icon-preview {
+  width: 100%;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #050b17;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.icon-preview img {
+  max-width: 88%;
+  max-height: 88%;
+  object-fit: contain;
+}
+.icon-name {
+  font-size: 10.5px;
+  color: var(--text-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+/* 素材市场：自动导入开关 */
+.auto-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  padding: 0 4px;
+}
+.auto-import input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ *
+ * 2D 场景选择器
+ * ------------------------------------------------------------------ */
+.scene2d-modal {
+  width: 920px;
+  max-width: 94vw;
+}
+.scene2d-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+.scene2d-card {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2, #0b1524);
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.scene2d-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.scene2d-card:disabled {
+  cursor: default;
+}
+.scene2d-thumb {
+  position: relative;
+  height: 108px;
+  background: #050b17;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.scene2d-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene2d-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 11, 23, 0.7);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+.scene2d-name {
+  padding: 8px 10px 2px;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene2d-meta {
+  padding: 0 10px 9px;
+  font-size: 11px;
+  color: var(--sub);
 }

@@ -36,6 +36,7 @@ const PATHS: Record<string, string> = {
   settings:
     '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   check: '<path d="m5 13 4 4L19 7"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/>',
   alignLeft: '<path d="M4 6h16M4 12h9M4 18h13"/>',
   alignCenter: '<path d="M4 6h16M7.5 12h9M5.5 18h13"/>',
   alignRight: '<path d="M4 6h16M11 12h9M7 18h13"/>',
@@ -98,6 +99,18 @@ const KIND_ICONS: Record<NodeKind, string> = {
   ticker: '<path d="M4 6h16M4 11h11M4 16h14M4 21h8"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
   deco: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8V5a2 2 0 0 1 2-2h3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3"/>',
+  topology:
+    '<circle cx="5" cy="6" r="2.3"/><circle cx="19" cy="6" r="2.3"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 6h9.4M6 8.1 10.9 15.9M18 8.1 13.1 15.9"/>',
+  funnel: '<path d="M3.5 4h17l-6.6 7.8V19l-3.8 1.6v-8.8z"/>',
+  liquid:
+    '<circle cx="12" cy="12" r="8.5"/><path d="M4 13.4c2.5-1.5 4.4 1.5 6.9 0s4.4 1.5 6.9 0"/><path d="M4 17c2.3-1.4 4.2 1.4 6.6 0s4.2 1.4 6.6 0"/>',
+  flip: '<rect x="3" y="5" width="5.6" height="14" rx="1.3"/><rect x="9.4" y="5" width="5.6" height="14" rx="1.3"/><rect x="15.8" y="5" width="5.6" height="14" rx="1.3"/><path d="M3 12h5.6M9.4 12h5.6M15.8 12h5.6"/>',
+  scatter:
+    '<circle cx="7.5" cy="15" r="2.6"/><circle cx="13" cy="8" r="2"/><circle cx="18" cy="14" r="3"/><path d="M3 20.5h18M3 20.5V4"/>',
+  wordCloud: '<path d="M4 8h5.5M4 12h8M4 16h6"/><path d="M13.5 6.5h6M13 10.5h7M14.5 14.5h5.5M9 20h6"/>',
+  statusLight: '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><path d="M11 7h9M11 17h9"/>',
+  scene2d:
+    '<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 9h19"/><path d="M7 13.5h4.5M7 16.5h7"/><path d="M15.5 13.5h1.5"/>',
 }
 
 export function KindIcon({ kind, size = 14, strokeWidth = 1.7 }: { kind: NodeKind; size?: number; strokeWidth?: number }) {

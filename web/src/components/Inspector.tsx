@@ -1,9 +1,12 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { collectSelected } from '../engine/render'
+import { TopologyDialog } from './TopologyDialog'
+import { AssetPicker } from './AssetPicker'
 import type { DataFrame, Paint, SceneNode, Style } from '../types'
 import { staticFrame } from '../engine/env'
 import { useDataStore } from '../store/data'
 import { useEditor } from '../store/editor'
+import { api } from '../api'
 import { Icon, KindIcon } from './Icons'
 import {
   ColorField,
@@ -65,6 +68,7 @@ function EmptyInspector() {
   const doc = useEditor((s) => s.doc)
   return (
     <div className="inspector-empty">
+      <CanvasBackground />
       <div className="big">
         <Icon name="shapes" size={34} />
       </div>
@@ -97,6 +101,128 @@ function EmptyInspector() {
           <span>{doc.layers.reduce((a, l) => a + l.nodes.length, 0)} 个</span>
         </div>
       </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ *
+ * 画布背景（未选中元素时显示）
+ * ------------------------------------------------------------------ */
+
+function CanvasBackground() {
+  const bg = useEditor((s) => s.doc.background)
+  const setBackground = useEditor((s) => s.setBackground)
+  const [picker, setPicker] = useState(false)
+  const kind = bg.type
+
+  const switchTo = (v: string) => {
+    if (v === 'solid') setBackground({ type: 'solid', color: bg.type === 'solid' ? bg.color : '#050B17' })
+    else if (v === 'linear')
+      setBackground({
+        type: 'linear',
+        angle: 135,
+        stops: [
+          { offset: 0, color: '#0D2140' },
+          { offset: 1, color: '#050B17' },
+        ],
+      })
+    else setBackground({ type: 'image', src: '', overlay: 'rgba(4,10,20,0.35)' })
+  }
+
+  return (
+    <div style={{ textAlign: 'left', marginBottom: 14, width: '100%' }}>
+      <div className="section-title" style={{ padding: 0, marginBottom: 8, border: 'none' }}>
+        <span>画布背景</span>
+      </div>
+      <Segmented
+        value={kind}
+        onChange={switchTo}
+        options={[
+          { value: 'solid', label: '纯色' },
+          { value: 'linear', label: '渐变' },
+          { value: 'image', label: '图片' },
+        ]}
+      />
+
+      {kind === 'solid' && (
+        <div style={{ marginTop: 8 }}>
+          <FieldRow label="颜色">
+            <ColorField value={bg.color} onChange={(c) => setBackground({ type: 'solid', color: c })} />
+          </FieldRow>
+        </div>
+      )}
+
+      {kind === 'linear' && (
+        <div style={{ marginTop: 8 }}>
+          <FieldRow label="起始色">
+            <ColorField
+              value={bg.stops[0]?.color ?? '#0D2140'}
+              onChange={(c) =>
+                setBackground({
+                  ...bg,
+                  stops: [{ offset: 0, color: c }, bg.stops[1] ?? { offset: 1, color: '#050B17' }],
+                })
+              }
+            />
+          </FieldRow>
+          <FieldRow label="结束色">
+            <ColorField
+              value={bg.stops[1]?.color ?? '#050B17'}
+              onChange={(c) =>
+                setBackground({
+                  ...bg,
+                  stops: [bg.stops[0] ?? { offset: 0, color: '#0D2140' }, { offset: 1, color: c }],
+                })
+              }
+            />
+          </FieldRow>
+          <FieldRow label="角度">
+            <NumberField
+              value={bg.angle}
+              min={0}
+              max={360}
+              suffix="°"
+              onChange={(v) => setBackground({ ...bg, angle: v })}
+            />
+          </FieldRow>
+        </div>
+      )}
+
+      {kind === 'image' && (
+        <div style={{ marginTop: 8 }}>
+          <FieldRow label="图片地址">
+            <input
+              className="input"
+              value={bg.src}
+              placeholder="/api/assets/… 或 https://"
+              onChange={(e) => setBackground({ ...bg, src: e.target.value })}
+            />
+          </FieldRow>
+          <button className="btn sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setPicker(true)}>
+            <Icon name="image" size={12} /> 素材库 / 上传 / 导入网址
+          </button>
+          <FieldRow label="遮罩色">
+            <ColorField
+              value={bg.overlay ?? 'rgba(4,10,20,0.35)'}
+              onChange={(c) => setBackground({ ...bg, overlay: c })}
+            />
+          </FieldRow>
+          <div className="hint" style={{ marginTop: 6 }}>
+            图片按画板铺满；遮罩色用来压暗底图，保证上层拓扑和图表看得清。
+          </div>
+        </div>
+      )}
+
+      {picker && (
+        <AssetPicker
+          title="选择画布背景图"
+          onPick={(url) => {
+            setBackground({ type: 'image', src: url, overlay: kind === 'image' ? bg.overlay ?? 'rgba(4,10,20,0.35)' : 'rgba(4,10,20,0.35)' })
+            setPicker(false)
+          }}
+          onClose={() => setPicker(false)}
+        />
+      )}
     </div>
   )
 }
@@ -556,6 +682,13 @@ function DataPanel({ node, frame }: { node: SceneNode; frame: DataFrame | null }
     'table',
     'progress',
     'ticker',
+    'topology',
+    'funnel',
+    'scatter',
+    'wordCloud',
+    'liquid',
+    'flip',
+    'statusLight',
   ].includes(node.kind)
 
   const setProps = (patch: Record<string, any>) =>
@@ -764,6 +897,111 @@ function DataPanel({ node, frame }: { node: SceneNode; frame: DataFrame | null }
               </>
             )}
 
+            {(node.kind === 'funnel' || node.kind === 'wordCloud') && (
+              <>
+                <FieldRow label="名称字段">
+                  <SelectField
+                    value={node.props.nameField || ''}
+                    placeholder="(自动)"
+                    options={allCols.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ nameField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="数值字段">
+                  <SelectField
+                    value={node.props.valueField || ''}
+                    placeholder="(自动)"
+                    options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ valueField: v })}
+                  />
+                </FieldRow>
+              </>
+            )}
+
+            {node.kind === 'scatter' && (
+              <>
+                <FieldRow label="X 字段">
+                  <SelectField
+                    value={node.props.xField || ''}
+                    placeholder="(自动)"
+                    options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ xField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="Y 字段">
+                  <SelectField
+                    value={node.props.yField || ''}
+                    placeholder="(自动)"
+                    options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ yField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="气泡大小">
+                  <SelectField
+                    value={node.props.sizeField || ''}
+                    placeholder="(固定大小)"
+                    options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ sizeField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="分类着色">
+                  <SelectField
+                    value={node.props.categoryField || ''}
+                    placeholder="(不分色)"
+                    options={allCols.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ categoryField: v })}
+                  />
+                </FieldRow>
+              </>
+            )}
+
+            {node.kind === 'statusLight' && (
+              <>
+                <FieldRow label="名称字段">
+                  <SelectField
+                    value={node.props.nameField || ''}
+                    placeholder="(自动)"
+                    options={allCols.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ nameField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="状态字段">
+                  <SelectField
+                    value={node.props.statusField || ''}
+                    placeholder="(全部正常)"
+                    options={allCols.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ statusField: v })}
+                  />
+                </FieldRow>
+                <FieldRow label="附注字段">
+                  <SelectField
+                    value={node.props.valueField || ''}
+                    placeholder="(不显示)"
+                    options={allCols.map((c) => ({ value: c.key, label: c.label }))}
+                    onChange={(v) => setProps({ valueField: v })}
+                  />
+                </FieldRow>
+                <div className="hint">状态值用 ok / warn / error（也认 正常 / 告警 / 故障、up / down）。</div>
+              </>
+            )}
+
+            {(node.kind === 'liquid' || node.kind === 'flip') && (
+              <FieldRow label="数值字段">
+                <SelectField
+                  value={node.props.valueField || ''}
+                  placeholder="(自动)"
+                  options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+                  onChange={(v) => setProps({ valueField: v })}
+                />
+              </FieldRow>
+            )}
+
+            {node.kind === 'topology' && (
+              <div className="hint">
+                拓扑图的位置在「属性」里维护；数据集有两种用法：行里有 from / to / status 时驱动连线，有 node / status 时驱动节点状态。
+              </div>
+            )}
+
             {(node.kind === 'table' || node.kind === 'ticker') && (
               <button
                 className="btn sm"
@@ -832,15 +1070,30 @@ function autoMapFields(node: SceneNode, frame: DataFrame, setProps: (p: Record<s
   const numeric = frame.columns.filter((c) => c.type === 'number').map((c) => c.key)
   const text = frame.columns.filter((c) => c.type === 'string').map((c) => c.key)
   const patch: Record<string, any> = {}
-  if (text[0]) {
-    patch.categoryField = text[0]
-    patch.xField = text[0]
-    patch.labelField = text[0]
-  }
-  if (numeric.length) {
-    if (node.kind === 'lineChart' || node.kind === 'radarChart') patch.valueFields = numeric.slice(0, 2)
-    else if (node.kind === 'barChart') patch.valueFields = numeric.slice(0, 1)
-    patch.valueField = numeric[0]
+  if (node.kind === 'scatter') {
+    patch.xField = numeric[0] ?? ''
+    patch.yField = numeric[1] ?? numeric[0] ?? ''
+    patch.sizeField = numeric[2] ?? ''
+    patch.categoryField = text[0] ?? ''
+  } else if (node.kind === 'funnel' || node.kind === 'wordCloud') {
+    patch.nameField = text[0] ?? ''
+    patch.valueField = numeric[0] ?? ''
+  } else if (node.kind === 'statusLight') {
+    patch.nameField = text[0] ?? ''
+    patch.statusField = text[1] ?? text[0] ?? ''
+  } else if (node.kind === 'liquid' || node.kind === 'flip') {
+    patch.valueField = numeric[0] ?? ''
+  } else {
+    if (text[0]) {
+      patch.categoryField = text[0]
+      patch.xField = text[0]
+      patch.labelField = text[0]
+    }
+    if (numeric.length) {
+      if (node.kind === 'lineChart' || node.kind === 'radarChart') patch.valueFields = numeric.slice(0, 2)
+      else if (node.kind === 'barChart') patch.valueFields = numeric.slice(0, 1)
+      patch.valueField = numeric[0]
+    }
   }
   setProps(patch)
 }
@@ -908,10 +1161,53 @@ function KindProps({
 }) {
   const p = node.props || {}
   const set = (patch: Record<string, any>) => update(node.id, patch)
+  const [topoOpen, setTopoOpen] = useState(false)
+  const [imgPickerOpen, setImgPickerOpen] = useState(false)
   const allCols = frame?.columns || []
   const numeric = allCols.filter((c) => c.type === 'number')
 
   switch (node.kind) {
+    case 'scene2d':
+      return (
+        <>
+          <FieldRow label="2D 场景">
+            <Scene2dPicker
+              value={String(p.sceneId || '')}
+              onChange={(meta) => {
+                if (!meta) return set({ sceneId: '', sceneName: '', scene: null })
+                set({ sceneId: meta.id, sceneName: meta.name, scene: null })
+                api.getScene2dDoc(meta.id).then((data) => set({ scene: data.doc, sceneName: data.name })).catch(() => {})
+              }}
+            />
+          </FieldRow>
+          <FieldRow label="缩放方式">
+            <Segmented
+              value={p.fit ?? 'contain'}
+              onChange={(v) => set({ fit: v })}
+              options={[
+                { value: 'contain', label: '完整显示' },
+                { value: 'cover', label: '铺满裁切' },
+              ]}
+            />
+          </FieldRow>
+          <button
+            className="btn sm"
+            style={{ width: '100%', marginTop: 6 }}
+            onClick={() => {
+              const id = String(p.sceneId || '')
+              if (!id) return
+              api.getScene2dDoc(id).then((data) => set({ scene: data.doc, sceneName: data.name })).catch(() => {})
+            }}
+            disabled={!p.sceneId}
+          >
+            <Icon name="refresh" size={12} /> 重新载入场景
+          </button>
+          <div className="hint" style={{ marginTop: 6 }}>
+            {p.scene ? `已载入：${p.sceneName || ''} · ${(p.scene as any).layers?.reduce((a: number, l: any) => a + (l.nodes?.length || 0), 0)} 个元素` : '选一个本地 2D 场景，会把整张场景嵌进来'}
+          </div>
+        </>
+      )
+
     case 'text':
       return (
         <>
@@ -937,6 +1233,28 @@ function KindProps({
           <FieldRow label="颜色">
             <ColorField value={p.color ?? '#E8F6FF'} onChange={(v) => set({ color: v })} />
           </FieldRow>
+          <div className="field-grid">
+            <div>
+              <span className="mini-label">行高(px)</span>
+              <NumberField
+                value={p.lineHeight ?? Math.round((p.fontSize ?? 22) * 1.45)}
+                min={8}
+                max={400}
+                onChange={(v) => set({ lineHeight: v })}
+              />
+            </div>
+            <div>
+              <span className="mini-label">斜体</span>
+              <Segmented
+                value={p.italic ? 'on' : 'off'}
+                onChange={(v) => set({ italic: v === 'on' })}
+                options={[
+                  { value: 'off', label: '正常' },
+                  { value: 'on', label: '斜体' },
+                ]}
+              />
+            </div>
+          </div>
           <div className="field-grid">
             <div>
               <span className="mini-label">水平</span>
@@ -993,6 +1311,114 @@ function KindProps({
           <FieldRow label="箭头大小">
             <NumberField value={p.arrowSize ?? 10} min={2} max={40} onChange={(v) => set({ arrowSize: v })} />
           </FieldRow>
+
+          <div className="panel-title" style={{ marginTop: 10 }}>线条动画</div>
+          <FieldRow label="动画效果">
+            <select
+              className="select"
+              value={p.flow ?? 'none'}
+              onChange={(e) => {
+                const v = e.target.value
+                set({
+                  flow: v === 'none' ? undefined : v,
+                  flowColor: p.flowColor ?? '#4CFAFE',
+                  flowWidth: p.flowWidth ?? 3,
+                  flowSpeed: p.flowSpeed ?? 120,
+                  interval: p.interval ?? 100,
+                })
+              }}
+            >
+              <option value="none">无</option>
+              <option value="normal">线性流动</option>
+              <option value="beads">虚线流动</option>
+              <option value="dot">圆点流动</option>
+              <option value="waterdrop">水珠流动</option>
+              <option value="arrow">箭头流动</option>
+              <option value="custom">自定义（图片）</option>
+              <option value="breath">呼吸</option>
+            </select>
+          </FieldRow>
+          {p.flow && (
+            <>
+              <FieldRow label="动画颜色">
+                <div className="row">
+                  <input
+                    type="color"
+                    value={/^#[0-9a-f]{6}$/i.test(String(p.flowColor || '')) ? String(p.flowColor) : '#4CFAFE'}
+                    onChange={(e) => set({ flowColor: e.target.value })}
+                  />
+                  <input
+                    className="input"
+                    value={p.flowColor ?? '#4CFAFE'}
+                    onChange={(e) => set({ flowColor: e.target.value })}
+                  />
+                </div>
+              </FieldRow>
+              <div className="field-grid">
+                <div>
+                  <span className="mini-label">动画线宽</span>
+                  <NumberField value={p.flowWidth ?? 3} min={0.5} max={40} step={0.5} onChange={(v) => set({ flowWidth: v })} />
+                </div>
+                <div>
+                  <span className="mini-label">动画速度</span>
+                  <NumberField value={p.flowSpeed ?? 120} min={10} max={800} step={10} onChange={(v) => set({ flowSpeed: v })} />
+                </div>
+                {(p.flow === 'waterdrop' || p.flow === 'arrow' || p.flow === 'custom') && (
+                  <div>
+                    <span className="mini-label">间距</span>
+                    <NumberField value={p.interval ?? 100} min={16} max={400} step={4} onChange={(v) => set({ interval: v })} />
+                  </div>
+                )}
+                {p.flow === 'custom' && (
+                  <div>
+                    <span className="mini-label">图片尺寸</span>
+                    <NumberField value={p.customSize ?? 32} min={8} max={200} step={2} onChange={(v) => set({ customSize: v })} />
+                  </div>
+                )}
+                <div>
+                  <span className="mini-label">虚线间隔</span>
+                  <NumberField value={p.flowBase ?? 2} min={1} max={20} onChange={(v) => set({ flowBase: v })} />
+                </div>
+              </div>
+              {p.flow === 'custom' && (
+                <FieldRow label="图片地址">
+                  <input
+                    className="input"
+                    placeholder="多个用逗号分隔，如 /api/assets/xxx.png"
+                    value={(p.customImages ?? []).join(', ')}
+                    onChange={(e) =>
+                      set({
+                        customImages: e.target.value
+                          .split(',')
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                  />
+                </FieldRow>
+              )}
+              {p.flow === 'beads' && (
+                <FieldRow label="虚线样式">
+                  <input
+                    className="input"
+                    placeholder="如 5,10（线段,间隔），留空用默认"
+                    value={Array.isArray(p.flowDash) ? p.flowDash.join(',') : ''}
+                    onChange={(e) => {
+                      const arr = e.target.value
+                        .split(',')
+                        .map((x) => Number(x.trim()))
+                        .filter((n) => Number.isFinite(n) && n > 0)
+                      set({ flowDash: arr.length ? arr : undefined })
+                    }}
+                  />
+                </FieldRow>
+              )}
+              <div className="row between" style={{ marginTop: 6 }}>
+                <Toggle label="反向流动" checked={!!p.reverse} onChange={(v) => set({ reverse: v })} />
+                <Toggle label="发光" checked={!!p.flowGlow} onChange={(v) => set({ flowGlow: v })} />
+              </div>
+            </>
+          )}
         </>
       )
 
@@ -1009,33 +1435,20 @@ function KindProps({
               />
             </div>
           </FieldRow>
-          <label className="btn sm" style={{ width: '100%', cursor: 'pointer' }}>
-            <Icon name="image" size={12} /> 上传本地图片
-            <input
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                const reader = new FileReader()
-                reader.onload = async () => {
-                  try {
-                    const res = await fetch('/api/assets', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ name: file.name, mime: file.type, data: reader.result }),
-                    })
-                    const json = await res.json()
-                    if (json.url) set({ src: json.url })
-                  } catch {
-                    /* ignore */
-                  }
-                }
-                reader.readAsDataURL(file)
-              }}
+          <button
+            className="btn sm"
+            style={{ width: '100%' }}
+            onClick={() => setImgPickerOpen(true)}
+          >
+            <Icon name="image" size={12} /> 素材库 / 上传 / 导入网址
+          </button>
+          {imgPickerOpen && (
+            <AssetPicker
+              title="选择图片"
+              onPick={(url) => set({ src: url })}
+              onClose={() => setImgPickerOpen(false)}
             />
-          </label>
+          )}
           <FieldRow label="填充方式">
             <Segmented
               value={p.fit ?? 'cover'}
@@ -1427,6 +1840,184 @@ function KindProps({
         </>
       )
 
+    case 'topology':
+      return (
+        <>
+          <button
+            className="btn"
+            style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}
+            onClick={() => setTopoOpen(true)}
+          >
+            <Icon name="topology" size={14} /> 编辑节点与连线…
+          </button>
+          {topoOpen && <TopologyDialog node={node} onClose={() => setTopoOpen(false)} />}
+
+          <FieldRow label="节点大小">
+            <NumberField value={p.nodeSize ?? 16} min={8} max={40} onChange={(v) => set({ nodeSize: v })} />
+          </FieldRow>
+          <FieldRow label="连线粗细">
+            <NumberField value={p.lineWidth ?? 1.4} min={0.4} max={4} step={0.2} onChange={(v) => set({ lineWidth: v })} />
+          </FieldRow>
+          <FieldRow label="标签位置">
+            <SelectField
+              value={p.labelPos ?? 'bottom'}
+              onChange={(v) => set({ labelPos: v })}
+              options={[
+                { value: 'bottom', label: '节点下方' },
+                { value: 'top', label: '节点上方' },
+                { value: 'inside', label: '压在节点上' },
+                { value: 'left', label: '左侧' },
+                { value: 'right', label: '右侧' },
+              ]}
+            />
+          </FieldRow>
+          <FieldRow label="连线样式">
+            <Segmented
+              value={(p.dash as string) ?? 'dashed'}
+              onChange={(v) => set({ dash: v })}
+              options={[
+                { value: 'dashed', label: '流动虚线' },
+                { value: 'solid', label: '实线' },
+              ]}
+            />
+          </FieldRow>
+          <Toggle label="连线末端箭头" checked={!!p.arrow} onChange={(v) => set({ arrow: v })} />
+          <Toggle label="显示设备名" checked={p.showLabels !== false} onChange={(v) => set({ showLabels: v })} />
+          <Toggle label="显示图例" checked={p.showLegend !== false} onChange={(v) => set({ showLegend: v })} />
+          <Toggle label="流动光点 / 故障呼吸" checked={p.pulse !== false} onChange={(v) => set({ pulse: v })} />
+          <div className="hint" style={{ marginTop: 8 }}>
+            节点支持自定义图片（在弹窗里上传），连线可单独改颜色、粗细、箭头；告警 / 故障连线会自动走实线并加粗。
+          </div>
+        </>
+      )
+
+    case 'funnel':
+      return (
+        <>
+          <FieldRow label="层级间距">
+            <NumberField value={p.gap ?? 4} min={0} max={20} onChange={(v) => set({ gap: v })} />
+          </FieldRow>
+          <FieldRow label="左右留白">
+            <NumberField value={p.padding ?? 26} min={4} max={80} onChange={(v) => set({ padding: v })} />
+          </FieldRow>
+          <Toggle label="按数值排序" checked={p.sort !== false} onChange={(v) => set({ sort: v })} />
+          <Toggle label="显示占比" checked={p.showPercent !== false} onChange={(v) => set({ showPercent: v })} />
+          <FieldRow label="小数位">
+            <NumberField value={p.decimals ?? 0} min={0} max={3} onChange={(v) => set({ decimals: v })} />
+          </FieldRow>
+          <FieldRow label="主色">
+            <ColorField value={p.colors?.[0] ?? '#33E1ED'} onChange={(v) => set({ colors: [v, ...(p.colors || []).slice(1)] })} />
+          </FieldRow>
+        </>
+      )
+
+    case 'scatter':
+      return (
+        <>
+          <FieldRow label="点大小">
+            <NumberField value={p.dotSize ?? 6} min={2} max={20} onChange={(v) => set({ dotSize: v })} />
+          </FieldRow>
+          <FieldRow label="透明度">
+            <NumberField
+              value={Math.round((p.opacity ?? 0.72) * 100)}
+              min={10}
+              max={100}
+              suffix="%"
+              onChange={(v) => set({ opacity: v / 100 })}
+            />
+          </FieldRow>
+          <Toggle label="显示网格" checked={p.showGrid !== false} onChange={(v) => set({ showGrid: v })} />
+          <Toggle label="显示坐标轴" checked={p.showAxis !== false} onChange={(v) => set({ showAxis: v })} />
+          <Toggle label="显示分类图例" checked={p.showLegend !== false} onChange={(v) => set({ showLegend: v })} />
+          <FieldRow label="主色">
+            <ColorField value={p.colors?.[0] ?? '#33E1ED'} onChange={(v) => set({ colors: [v, ...(p.colors || []).slice(1)] })} />
+          </FieldRow>
+        </>
+      )
+
+    case 'wordCloud':
+      return (
+        <>
+          <FieldRow label="最小字号">
+            <NumberField value={p.minSize ?? 12} min={8} max={40} onChange={(v) => set({ minSize: v })} />
+          </FieldRow>
+          <FieldRow label="最大字号">
+            <NumberField value={p.maxSize ?? 40} min={16} max={120} onChange={(v) => set({ maxSize: v })} />
+          </FieldRow>
+          <FieldRow label="最多词数">
+            <NumberField value={p.maxWords ?? 24} min={4} max={48} onChange={(v) => set({ maxWords: v })} />
+          </FieldRow>
+          <FieldRow label="主色">
+            <ColorField value={p.colors?.[0] ?? '#33E1ED'} onChange={(v) => set({ colors: [v, ...(p.colors || []).slice(1)] })} />
+          </FieldRow>
+        </>
+      )
+
+    case 'liquid':
+      return (
+        <>
+          <FieldRow label="数值">
+            <NumberField value={p.value ?? 68} onChange={(v) => set({ value: v })} />
+          </FieldRow>
+          <FieldRow label="标签">
+            <TextField value={p.label ?? ''} onChange={(v) => set({ label: v })} />
+          </FieldRow>
+          <FieldRow label="最小 / 最大">
+            <div className="row">
+              <NumberField value={p.min ?? 0} onChange={(v) => set({ min: v })} />
+              <NumberField value={p.max ?? 100} onChange={(v) => set({ max: v })} />
+            </div>
+          </FieldRow>
+          <FieldRow label="小数位">
+            <NumberField value={p.decimals ?? 0} min={0} max={2} onChange={(v) => set({ decimals: v })} />
+          </FieldRow>
+          <Toggle label="显示百分比" checked={p.showPercent !== false} onChange={(v) => set({ showPercent: v })} />
+          <FieldRow label="水波颜色">
+            <ColorField value={p.color ?? '#33E1ED'} onChange={(v) => set({ color: v })} />
+          </FieldRow>
+        </>
+      )
+
+    case 'flip':
+      return (
+        <>
+          <FieldRow label="数值">
+            <NumberField value={p.value ?? 0} onChange={(v) => set({ value: v })} />
+          </FieldRow>
+          <FieldRow label="前缀">
+            <TextField value={p.prefix ?? ''} onChange={(v) => set({ prefix: v })} />
+          </FieldRow>
+          <FieldRow label="后缀 / 单位">
+            <TextField value={p.suffix ?? ''} onChange={(v) => set({ suffix: v })} />
+          </FieldRow>
+          <FieldRow label="小数位">
+            <NumberField value={p.decimals ?? 0} min={0} max={3} onChange={(v) => set({ decimals: v })} />
+          </FieldRow>
+          <FieldRow label="说明文字">
+            <TextField value={p.label ?? ''} onChange={(v) => set({ label: v })} />
+          </FieldRow>
+          <FieldRow label="数字颜色">
+            <ColorField value={p.color ?? '#33E1ED'} onChange={(v) => set({ color: v })} />
+          </FieldRow>
+        </>
+      )
+
+    case 'statusLight':
+      return (
+        <>
+          <FieldRow label="每行列数">
+            <NumberField value={p.columns ?? 1} min={1} max={4} onChange={(v) => set({ columns: v })} />
+          </FieldRow>
+          <FieldRow label="行高">
+            <NumberField value={p.rowHeight ?? 30} min={18} max={60} onChange={(v) => set({ rowHeight: v })} />
+          </FieldRow>
+          <FieldRow label="灯大小">
+            <NumberField value={p.dotSize ?? 5} min={3} max={12} onChange={(v) => set({ dotSize: v })} />
+          </FieldRow>
+          <Toggle label="告警 / 故障呼吸" checked={p.blink !== false} onChange={(v) => set({ blink: v })} />
+        </>
+      )
+
     case 'group':
       return (
         <div className="hint">
@@ -1707,6 +2298,94 @@ function kindLabel(kind: string): string {
     ticker: '滚动列表',
     clock: '时钟',
     deco: '装饰面板',
+    topology: '拓扑图',
+    funnel: '漏斗图',
+    scatter: '散点图',
+    wordCloud: '词云',
+    liquid: '水波球',
+    flip: '翻牌数字',
+    statusLight: '状态灯',
   }
   return map[kind] || kind
+}
+
+
+/** 2D 场景下拉：从本地场景库（/api/scenes2d）选一个 */
+function Scene2dPicker({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (meta: { id: string; name: string } | null) => void
+}) {
+  const [items, setItems] = useState<{ id: string; name: string }[]>([])
+  const [loading, setLoading] = useState(true)
+  const [input, setInput] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [err, setErr] = useState('')
+
+  const load = () =>
+    api
+      .listScenes2d('', 300)
+      .then((res) => setItems(res.items.map((x) => ({ id: x.id, name: x.name }))))
+      .catch(() => {})
+      .finally(() => setLoading(false))
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const add = async () => {
+    const raw = input.trim()
+    if (!raw) return
+    setAdding(true)
+    setErr('')
+    try {
+      const meta = await api.addScene2d(raw)
+      await load()
+      onChange({ id: meta.id, name: meta.name })
+      setInput('')
+    } catch (e: any) {
+      setErr(e.message || '添加失败')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <select
+        className="select"
+        value={value}
+        onChange={(e) => {
+          const id = e.target.value
+          if (!id) return onChange(null)
+          const meta = items.find((x) => x.id === id)
+          onChange(meta ? { id: meta.id, name: meta.name } : null)
+        }}
+      >
+        <option value="">{loading ? '加载场景库…' : `选择 2D 场景（${items.length}）`}</option>
+        {items.map((it) => (
+          <option key={it.id} value={it.id}>
+            {it.name}
+          </option>
+        ))}
+      </select>
+      <div className="row" style={{ gap: 6 }}>
+        <input
+          className="input"
+          placeholder="粘贴 2d.le5le.com 链接 / 场景 ID"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+          style={{ flex: 1, minWidth: 0 }}
+        />
+        <button className="btn sm" onClick={add} disabled={adding || !input.trim()}>
+          {adding ? '拉取中…' : '添加'}
+        </button>
+      </div>
+      {err && <div className="error-text">{err}</div>}
+    </div>
+  )
 }

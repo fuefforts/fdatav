@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ScreenMeta } from '../types'
 import { api } from '../api'
-import { goEditor, goView } from '../router'
+import { goEditor, goMarket, goView } from '../router'
 import { Icon } from '../components/Icons'
 import { DatasetsDialog } from '../components/DatasetsDialog'
 
@@ -29,7 +29,34 @@ export function ScreenListPage() {
   const [showNew, setShowNew] = useState(false)
   const [showDs, setShowDs] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [importUrl, setImportUrl] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState('')
   const [form, setForm] = useState({ name: '', w: 1920, h: 1080, template: 'blank' as 'blank' | 'demo' })
+
+  const importScene = async () => {
+    const raw = importUrl.trim()
+    if (!raw) return
+    const m = /[?&]id=([A-Za-z0-9_-]+)/.exec(raw)
+    const id = m ? m[1] : raw.replace(/\/$/, '')
+    if (!/^[A-Za-z0-9_-]{8,}$/.test(id)) {
+      setImportError('没认出场景 ID，请粘贴完整地址或 36 位 ID')
+      return
+    }
+    setImporting(true)
+    setImportError('')
+    try {
+      const res = await api.applyMarketTemplate(id)
+      setShowImport(false)
+      setImportUrl('')
+      goEditor(res.id)
+    } catch (err: any) {
+      setImportError(err.message || '导入失败')
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const refresh = async () => {
     try {
@@ -85,6 +112,12 @@ export function ScreenListPage() {
           <h1>我的大屏</h1>
           <div className="sub">基于 Canvas 自绘引擎的可配置可视化大屏 · 共 {screens.length} 个</div>
         </div>
+        <button className="btn" onClick={goMarket}>
+          <Icon name="image" size={14} /> 素材市场
+        </button>
+        <button className="btn" onClick={() => setShowImport((v) => !v)}>
+          <Icon name="external" size={14} /> 从 2D 导入
+        </button>
         <button className="btn" onClick={() => setShowDs(true)}>
           <Icon name="database" size={14} /> 数据源
         </button>
@@ -92,6 +125,42 @@ export function ScreenListPage() {
           <Icon name="plus" size={14} /> 新建大屏
         </button>
       </div>
+
+      {showImport && (
+        <div className="modal-mask" onClick={() => !importing && setShowImport(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
+            <div className="modal-head">
+              <h3>从 le5le 2D 场景导入</h3>
+              <button className="btn ghost icon" onClick={() => !importing && setShowImport(false)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ color: 'var(--sub)', fontSize: 12, marginTop: 0, lineHeight: 1.7 }}>
+                粘贴 2d.le5le.com 的作品地址（形如 <code>https://2d.le5le.com/?id=01840e78-…</code>），
+                或者直接填场景 ID。会把它转成我们的大屏文档并打开编辑器。
+              </p>
+              <input
+                className="input"
+                autoFocus
+                placeholder="https://2d.le5le.com/?id=…  或  01840e78-7c40-70d4-804b-9402de84d2eb"
+                value={importUrl}
+                onChange={(e) => setImportUrl(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && importScene()}
+              />
+              {importError && <div className="error-text" style={{ marginTop: 10 }}>{importError}</div>}
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setShowImport(false)} disabled={importing}>
+                取消
+              </button>
+              <button className="btn primary" onClick={importScene} disabled={importing || !importUrl.trim()}>
+                {importing ? '正在转换…' : '导入并打开'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="list-body">
         {error && <div className="error-text" style={{ marginBottom: 16 }}>{error}</div>}

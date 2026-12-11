@@ -16,6 +16,7 @@ export function LayerPanel() {
   const updateLayer = useEditor((s) => s.updateLayer)
   const addLayer = useEditor((s) => s.addLayer)
   const deleteLayer = useEditor((s) => s.deleteLayer)
+  const clearLayer = useEditor((s) => s.clearLayer)
   const moveLayer = useEditor((s) => s.moveLayer)
   const updateNodes = useEditor((s) => s.updateNodes)
   const setHover = useEditor((s) => s.setHover)
@@ -58,6 +59,13 @@ export function LayerPanel() {
           <span>图层 {doc.layers.length}</span>
           <div className="actions">
             <IconButton icon="plus" title="新建图层" onClick={() => addLayer()} />
+            <IconButton
+              icon="minus"
+              title="清空本层元素（可撤销）"
+              onClick={() => {
+                if (activeLayer) clearLayer(activeLayer.id)
+              }}
+            />
             <IconButton
               icon="trash"
               title="删除当前图层"

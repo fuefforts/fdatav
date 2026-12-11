@@ -20,12 +20,35 @@ export interface TextStyle {
   letterSpacing?: number
   /** 是否使用数字字体 */
   numeric?: boolean
+  /** 斜体 */
+  italic?: boolean
 }
 
-export function fontString(t: { size: number; weight?: number | string; family?: string; numeric?: boolean }): string {
-  const weight = t.weight ?? 400
-  const family = t.family || (t.numeric ? NUMBER_STACK : FONT_STACK)
-  return `${weight} ${t.size}px ${family}`
+/** 模板里写的是自定义字体（斗鱼追光体/ALIBABA Bold…），没装就按名字挑一个合适的系统字体兜底 */
+export function resolveFamily(family?: string, weight?: number | string): string {
+  const fam = String(family || '').trim()
+  if (!fam) return ''
+  const serif = /宋|song|ming|serif|楷|kai/i.test(fam)
+  const fallback = serif
+    ? '"Songti SC", "SimSun", "Source Han Serif SC", serif'
+    : '"PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", sans-serif'
+  // 名字里带 Bold/粗/Heavy 的，兜底时也给个粗体
+  const boldish = /bold|heavy|black|粗|标题/i.test(fam) && Number(weight || 0) < 600
+  return `${boldish ? '700 ' : ''}"${fam}", ${fallback}`
+}
+
+export function fontString(t: {
+  size: number
+  weight?: number | string
+  family?: string
+  numeric?: boolean
+  italic?: boolean
+}): string {
+  const family = t.family ? resolveFamily(t.family, t.weight) : t.numeric ? NUMBER_STACK : FONT_STACK
+  const m = /^(\d{3})\s/.exec(family)
+  const weight = m ? m[1] : (t.weight ?? 400)
+  const fam = m ? family.slice(4) : family
+  return `${t.italic ? 'italic ' : ''}${weight} ${t.size}px ${fam}`
 }
 
 export function measureWidth(ctx: CanvasRenderingContext2D, text: string, font: string, letterSpacing = 0): number {

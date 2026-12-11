@@ -9,6 +9,7 @@ import { hitTest, findNodeInDoc } from '../engine/hit'
 import { computeSnap } from '../engine/geometry'
 import { useHelp } from '../store/help'
 import { nodeHelp } from '../lib/helpContent'
+import { cachedAnimated, detectAnimated, hasDetection } from '../lib/animated'
 
 type Drag =
   | {
@@ -35,8 +36,8 @@ type Drag =
 
 interface Props {
   editor?: boolean
-  /** 预览模式下的固定缩放策略 */
-  fitMode?: 'fit' | 'none'
+  /** 预览模式下的固定缩放策略：fit=完整显示（留边）/ cover=铺满（裁掉超出部分） / none=不动 */
+  fitMode?: 'fit' | 'cover' | 'stretch' | 'none'
 }
 
 export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
@@ -51,6 +52,9 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
   const guidesRef = useRef<any[]>([])
   const marqueeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
   const [cursor, setCursor] = useState('default')
+  // stretch 模式（发布页铺满）：非等比缩放，独立于编辑器的 zoom/pan
+  const [stretch, setStretch] = useState<{ sx: number; sy: number } | null>(null)
+  const stretchRef = useRef<{ sx: number; sy: number } | null>(null)
   const [editing, setEditing] = useState<{ id: string; rect: { x: number; y: number; w: number; h: number }; value: string } | null>(null)
   // 同步镜像:blur 与最后一次输入可能发生在同一轮事件里,必须立刻拿到最新值
   const editingRef = useRef<typeof editing>(null)
@@ -105,14 +109,27 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     const { w, h } = sizeRef.current
     if (!w || !h) return
     const pad = editor ? 48 : 0
-    const scale = Math.min((w - pad * 2) / doc.width, (h - pad * 2) / doc.height)
+    if (fitMode === 'stretch' && !editor) {
+      const sx = Math.max(0.02, (w - pad * 2) / doc.width)
+      const sy = Math.max(0.02, (h - pad * 2) / doc.height)
+      const v = { sx: round(sx, 5), sy: round(sy, 5) }
+      stretchRef.current = v
+      setStretch(v)
+      useEditor.getState().setView(1, { x: 0, y: 0 })
+      fittedRef.current = true
+      return
+    }
+    stretchRef.current = null
+    setStretch(null)
+    const pick = fitMode === 'cover' ? Math.max : Math.min
+    const scale = pick((w - pad * 2) / doc.width, (h - pad * 2) / doc.height)
     const s = Math.max(0.04, Math.min(scale, 4))
     useEditor.getState().setView(round(s, 4), {
       x: Math.round((w - doc.width * s) / 2),
       y: Math.round((h - doc.height * s) / 2),
     })
     fittedRef.current = true
-  }, [editor])
+  }, [editor, fitMode])
 
   /* ---------- 尺寸与自适应 ---------- */
   useEffect(() => {
@@ -128,7 +145,7 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       canvas.style.width = `${rect.width}px`
       canvas.style.height = `${rect.height}px`
       // 预览模式随窗口变化始终重新适配;编辑器只在首次进入时适配
-      if ((!fittedRef.current || !editor) && fitMode === 'fit') doFit()
+      if ((!fittedRef.current || !editor) && fitMode !== 'none') doFit()
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -142,11 +159,59 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
 
   // 切换大屏时重置入场动画与视图
   const docId = useEditor((s) => s.doc.id)
+  const doc = useEditor((s) => s.doc)
+  const zoom = useEditor((s) => s.zoom)
+  const pan = useEditor((s) => s.pan)
   useEffect(() => {
     ages.current.clear()
     fittedRef.current = false
-    if (fitMode === 'fit' && sizeRef.current.w) doFit()
+    if (fitMode !== 'none' && sizeRef.current.w) doFit()
   }, [docId, doFit, fitMode])
+
+  /* ---------- 动图：canvas 只画第一帧，这里叠一层 <img> ---------- */
+  const imageNodes = useMemo(
+    () =>
+      doc.layers
+        .flatMap((l) => l.nodes)
+        .filter((n) => n.kind === 'image' && n.visible !== false && n.props?.src),
+    [doc]
+  )
+  const [animTick, setAnimTick] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    const need = [...new Set(imageNodes.map((n) => String(n.props.src)))].filter((src) => !hasDetection(src))
+    if (!need.length) return
+    Promise.all(need.map(detectAnimated)).then(() => {
+      if (alive) setAnimTick((t) => t + 1)
+    })
+    return () => {
+      alive = false
+    }
+  }, [imageNodes])
+
+  const animItems = useMemo(() => {
+    const out: { id: string; src: string; left: number; top: number; w: number; h: number; rotation: number; opacity: number }[] = []
+    for (const n of imageNodes) {
+      const src = String(n.props.src)
+      if (!cachedAnimated(src)) continue
+      const kx = stretch ? stretch.sx : zoom
+      const ky = stretch ? stretch.sy : zoom
+      out.push({
+        id: n.id,
+        src,
+        left: stretch ? n.x * kx : n.x * kx + pan.x,
+        top: stretch ? n.y * ky : n.y * ky + pan.y,
+        w: n.w * kx,
+        h: n.h * ky,
+        rotation: n.rotation || 0,
+        opacity: n.opacity ?? 1,
+      })
+    }
+    return out
+    // animTick 用于检测结果回来以后触发重算
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imageNodes, zoom, pan.x, pan.y, stretch, animTick])
 
   /* ---------- 渲染循环 ---------- */
   useEffect(() => {
@@ -164,7 +229,10 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       if (!w || !h) return
       const dpr = window.devicePixelRatio || 1
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const vp = { scale: s.zoom, tx: s.pan.x, ty: s.pan.y }
+      const st = stretchRef.current
+      const vp = st
+        ? { scale: 1, sx: st.sx, sy: st.sy, tx: 0, ty: 0 }
+        : { scale: s.zoom, tx: s.pan.x, ty: s.pan.y }
 
       const env: RenderEnv = {
         now: Date.now(),
@@ -220,7 +288,7 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
     }
-  }, [editor])
+  }, [editor, fitMode])
 
   /* ---------- 坐标换算 ---------- */
   const toLocalScreen = (e: React.PointerEvent | PointerEvent): Vec => {
@@ -620,6 +688,32 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
           if (editor) e.preventDefault()
         }}
       />
+
+      {animItems.length > 0 && (
+        <div className="stage-anim" aria-hidden="true">
+          {animItems.map((it) => (
+            <img
+              key={it.id}
+              src={it.src}
+              alt=""
+              draggable={false}
+              style={{
+                position: 'absolute',
+                left: it.left,
+                top: it.top,
+                width: it.w,
+                height: it.h,
+                opacity: it.opacity,
+                objectFit: 'contain',
+                transform: it.rotation ? `rotate(${it.rotation}deg)` : undefined,
+                transformOrigin: '50% 50%',
+                display: 'block',
+                pointerEvents: 'none',
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {editing && (
         <textarea

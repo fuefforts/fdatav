@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from './Icons'
 
 /* ------------------------------------------------------------------ *
@@ -281,3 +281,61 @@ export function EmptyHint({ children }: { children: ReactNode }) {
 }
 
 export const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 }
+
+/* ------------------------------------------------------------------ *
+ * 确认弹窗
+ * ------------------------------------------------------------------ */
+
+export function ConfirmDialog({
+  title,
+  message,
+  confirmText = '确定',
+  danger,
+  onConfirm,
+  onClose,
+}: {
+  title: string
+  message: ReactNode
+  confirmText?: string
+  danger?: boolean
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal sm">
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="icon-btn" onClick={onClose} title="关闭">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.75 }}>{message}</div>
+        </div>
+        <div className="modal-foot">
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button
+            className={`btn ${danger ? 'danger' : 'primary'}`}
+            onClick={() => {
+              onConfirm()
+              onClose()
+            }}
+          >
+            {confirmText}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
