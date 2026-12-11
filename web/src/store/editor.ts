@@ -87,6 +87,8 @@ export interface EditorState {
   reorder: (mode: 'front' | 'back' | 'forward' | 'backward') => void
   group: () => void
   ungroup: () => void
+  /** 组内元素挪动后，重算组的包围盒（视觉位置不变，不单独记历史） */
+  fitGroupToChildren: (groupId: string) => void
   moveNodeToLayer: (nodeId: string, layerId: string) => void
 
   /* ---- 图层 ---- */
@@ -128,12 +130,27 @@ function findIn(nodes: SceneNode[], id: string): SceneNode | null {
   return null
 }
 
-function selectedNodes(doc: SceneDoc, ids: string[]): { node: SceneNode; layer: Layer }[] {
+/**
+ * 取选中的节点。组内子元素也能被选中（Alt 点击 / 图层面板展开组），
+ * 因此这里递归查找，并带回父节点与祖先原点偏移（拷贝时换算出世界坐标）。
+ */
+function selectedNodes(
+  doc: SceneDoc,
+  ids: string[]
+): { node: SceneNode; layer: Layer; parent: SceneNode | null; offset: Vec }[] {
   const set = new Set(ids)
-  const out: { node: SceneNode; layer: Layer }[] = []
-  for (const layer of doc.layers) {
-    for (const n of layer.nodes) if (set.has(n.id)) out.push({ node: n, layer })
+  const out: { node: SceneNode; layer: Layer; parent: SceneNode | null; offset: Vec }[] = []
+  const walk = (nodes: SceneNode[], layer: Layer, parent: SceneNode | null, ox: number, oy: number) => {
+    for (const n of nodes) {
+      if (set.has(n.id)) {
+        // 父节点本身也被选中时不再单独列出子节点，避免重复克隆
+        out.push({ node: n, layer, parent, offset: { x: ox, y: oy } })
+        continue
+      }
+      if (n.children?.length) walk(n.children, layer, n, ox + n.x, oy + n.y)
+    }
   }
+  for (const layer of doc.layers) walk(layer.nodes, layer, null, 0, 0)
   return out
 }
 
@@ -300,14 +317,14 @@ export const useEditor = create<EditorState>((set, get) => {
     updateNodes: (ids, mutator, opts = { history: true }) =>
       commit((doc) => {
         const setIds = new Set(ids)
-        for (const layer of doc.layers) {
-          for (const n of layer.nodes) {
+        // 递归：组可以套组，子元素在任何深度都要能被改到
+        const walk = (nodes: SceneNode[]) => {
+          for (const n of nodes) {
             if (setIds.has(n.id)) mutator(n)
-            else if (n.children) {
-              for (const c of n.children) if (setIds.has(c.id)) mutator(c)
-            }
+            if (n.children?.length) walk(n.children)
           }
         }
+        for (const layer of doc.layers) walk(layer.nodes)
       }, opts.history !== false),
 
     updateNode: (id, patch, opts) =>
@@ -383,9 +400,20 @@ export const useEditor = create<EditorState>((set, get) => {
       const ids = new Set(get().selectedIds)
       if (!ids.size) return
       commit((doc) => {
-        for (const layer of doc.layers) {
-          layer.nodes = layer.nodes.filter((n) => !ids.has(n.id))
+        const prune = (nodes: SceneNode[]): SceneNode[] => {
+          const out: SceneNode[] = []
+          for (const n of nodes) {
+            if (ids.has(n.id)) continue
+            if (n.children) {
+              n.children = prune(n.children)
+              // 组里的元素删光了，这个组也没有存在的意义
+              if (n.kind === 'group' && n.children.length === 0) continue
+            }
+            out.push(n)
+          }
+          return out
         }
+        for (const layer of doc.layers) layer.nodes = prune(layer.nodes)
       })
       set({ selectedIds: [] })
     },
@@ -403,11 +431,14 @@ export const useEditor = create<EditorState>((set, get) => {
         children: n.children?.map((c) => cloneTree(c, 0)),
       })
       commit((doc) => {
-        for (const { node, layer } of picked) {
+        for (const { node, layer, parent } of picked) {
           const clone = cloneTree(node, 24)
           newIds.push(clone.id)
           const target = doc.layers.find((l) => l.id === layer.id)
-          if (target) target.nodes.push(clone)
+          if (!target) continue
+          const into = parent ? findIn(target.nodes, parent.id) : null
+          if (into?.children) into.children.push(clone)
+          else target.nodes.push(clone)
         }
       })
       set({ selectedIds: newIds })
@@ -416,7 +447,14 @@ export const useEditor = create<EditorState>((set, get) => {
     copySelected: () => {
       const s = get()
       const picked = selectedNodes(s.doc, s.selectedIds)
-      set({ clipboard: picked.map((p) => structuredClone(p.node)) })
+      set({
+        clipboard: picked.map((p) => {
+          const c = structuredClone(p.node)
+          c.x += p.offset.x
+          c.y += p.offset.y
+          return c
+        }),
+      })
     },
 
     paste: () => {
@@ -582,6 +620,43 @@ export const useEditor = create<EditorState>((set, get) => {
       })
       set({ selectedIds: [groupId] })
     },
+
+    fitGroupToChildren: (groupId) =>
+      commit((doc) => {
+        let group: SceneNode | null = null
+        for (const layer of doc.layers) {
+          const g = findIn(layer.nodes, groupId)
+          if (g) {
+            group = g
+            break
+          }
+        }
+        // 旋转过的组按包围盒重排会漂移，交给用户手动处理
+        if (!group || group.kind !== 'group' || !group.children?.length || group.rotation) return
+        const g = group
+        const kids = g.children ?? []
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (const c of kids) {
+          minX = Math.min(minX, c.x)
+          minY = Math.min(minY, c.y)
+          maxX = Math.max(maxX, c.x + c.w)
+          maxY = Math.max(maxY, c.y + c.h)
+        }
+        if (!Number.isFinite(minX)) return
+        const exact = Math.abs(minX) < 0.5 && Math.abs(minY) < 0.5
+        if (exact && Math.abs(g.w - (maxX - minX)) < 0.5 && Math.abs(g.h - (maxY - minY)) < 0.5) return
+        for (const c of kids) {
+          c.x -= minX
+          c.y -= minY
+        }
+        g.x += minX
+        g.y += minY
+        g.w = maxX - minX
+        g.h = maxY - minY
+      }, false),
 
     ungroup: () => {
       const s = get()

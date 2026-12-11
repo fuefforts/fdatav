@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useEditor } from '../store/editor'
 import { Icon, KindIcon } from './Icons'
 import { IconButton } from './ui'
 import { useHelp } from '../store/help'
 import { layerHelp, nodeHelp } from '../lib/helpContent'
+import type { SceneNode } from '../types'
 
 export function LayerPanel() {
   const doc = useEditor((s) => s.doc)
@@ -24,9 +25,31 @@ export function LayerPanel() {
 
   const [renamingLayer, setRenamingLayer] = useState<string | null>(null)
   const [renamingNode, setRenamingNode] = useState<string | null>(null)
+  /** 折叠起来的组（默认展开，才能看到「组」里到底有什么） */
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleCollapsed = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
 
   const activeLayer = doc.layers.find((l) => l.id === activeLayerId) || doc.layers[doc.layers.length - 1]
-  const nodesTopFirst = activeLayer ? [...activeLayer.nodes].reverse() : []
+
+  /** 元素列表：顶层元素在上，组可展开成子元素（缩进一层） */
+  const nodeRows = useMemo(() => {
+    const out: { node: SceneNode; depth: number; parent: SceneNode | null }[] = []
+    const walk = (nodes: SceneNode[], depth: number, parent: SceneNode | null) => {
+      for (const n of [...nodes].reverse()) {
+        out.push({ node: n, depth, parent })
+        if (n.kind === 'group' && n.children?.length && !collapsed.has(n.id)) {
+          walk(n.children, depth + 1, n)
+        }
+      }
+    }
+    if (activeLayer) walk(activeLayer.nodes, 0, null)
+    return out
+  }, [activeLayer, collapsed, doc])
 
   return (
     <div className="panel-body">
@@ -129,19 +152,29 @@ export function LayerPanel() {
         )}
 
         <div className="node-list">
-          {nodesTopFirst.map((node) => {
+          {nodeRows.map(({ node, depth, parent }) => {
             const selected = selectedIds.includes(node.id)
+            const isGroup = node.kind === 'group' && (node.children?.length ?? 0) > 0
+            const open = !collapsed.has(node.id)
             return (
               <div
                 key={node.id}
-                className={`node-item ${selected ? 'selected' : ''} ${hoverId === node.id ? 'hover' : ''}`}
+                className={`node-item depth-${Math.min(depth, 3)} ${selected ? 'selected' : ''} ${
+                  hoverId === node.id ? 'hover' : ''
+                }`}
+                style={{ paddingLeft: 8 + depth * 14 }}
+                title={depth > 0 ? `${parent?.name ?? ''} › ${node.name}` : node.name}
                 onClick={(e) => select([node.id], e.shiftKey || e.metaKey ? 'toggle' : 'replace')}
                 onDoubleClick={() => setRenamingNode(node.id)}
                 onMouseEnter={(e) => {
                   setHover(node.id)
                   showHelp({
                     el: e.currentTarget,
-                    content: nodeHelp(node, { layerName: activeLayer?.name, datasets }),
+                    content: nodeHelp(node, {
+                      layerName: activeLayer?.name,
+                      datasets,
+                      parentName: parent?.name,
+                    }),
                     delay: 380,
                     origin: 'layer',
                   })
@@ -151,6 +184,21 @@ export function LayerPanel() {
                   hideHelp()
                 }}
               >
+                {isGroup ? (
+                  <button
+                    type="button"
+                    className={`node-caret ${open ? 'open' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleCollapsed(node.id)
+                    }}
+                    title={open ? '收起组内元素' : '展开组内元素'}
+                  >
+                    <Icon name="chevronRight" size={10} />
+                  </button>
+                ) : (
+                  depth > 0 && <span className="node-caret-spacer" />
+                )}
                 <span className="kind">
                   <KindIcon kind={node.kind} size={12} />
                 </span>
@@ -187,7 +235,7 @@ export function LayerPanel() {
               </div>
             )
           })}
-          {!nodesTopFirst.length && (
+          {!nodeRows.length && (
             <div className="hint" style={{ padding: '8px 6px' }}>
               这个图层还没有元素。左侧「组件」里点一个加到画布。
             </div>

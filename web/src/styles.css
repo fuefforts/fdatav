@@ -742,7 +742,8 @@ input[type='color']::-webkit-color-swatch {
   opacity: 0.35;
   margin-bottom: 10px;
 }
-.inspector-empty kbd {
+.inspector-empty kbd,
+.kbd {
   background: var(--bg-3);
   border: 1px solid var(--line-2);
   border-radius: 3px;
@@ -750,6 +751,18 @@ input[type='color']::-webkit-color-swatch {
   font-family: var(--mono);
   font-size: 10px;
   color: var(--text-2);
+}
+
+/* 工具栏里「现在可以点」的操作按钮：高亮一下，让用户看得见功能 */
+.btn.ghost.ready {
+  color: var(--accent);
+  border-color: rgba(46, 155, 255, 0.34);
+  background: rgba(46, 155, 255, 0.07);
+}
+.btn.ghost.ready:hover {
+  color: #fff;
+  background: rgba(46, 155, 255, 0.2);
+  border-color: rgba(46, 155, 255, 0.55);
 }
 
 .inspector-head {
@@ -1356,4 +1369,39 @@ input[type='color']::-webkit-color-swatch {
   font-size: 10.5px;
   line-height: 1.55;
   word-break: break-word;
+}
+
+/* 图层面板：组内元素缩进 + 展开箭头 */
+.node-item .node-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s;
+}
+.node-item .node-caret.open {
+  transform: rotate(90deg);
+}
+.node-item .node-caret:hover {
+  color: var(--text);
+  background: var(--bg-3);
+}
+.node-caret-spacer {
+  width: 14px;
+  flex: none;
+}
+.node-item.depth-1 {
+  color: var(--text-3);
+}
+.node-item.depth-2,
+.node-item.depth-3 {
+  opacity: 0.92;
 }

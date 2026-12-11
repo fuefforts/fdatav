@@ -3,7 +3,7 @@ import type { SceneNode, Vec } from '../types'
 import { useEditor } from '../store/editor'
 import { useDataStore } from '../store/data'
 import { ImageStore, type RenderEnv } from '../engine/env'
-import { renderStage, handlePoints, toScreen, toWorld, type Viewport } from '../engine/render'
+import { collectSelected, renderStage, handlePoints, toScreen, toWorld, type Viewport } from '../engine/render'
 import { DEG, nodeCenter, normalizeAngle, localToWorld, worldToLocal, round, nodeAABB } from '../engine/geometry'
 import { hitTest, findNodeInDoc } from '../engine/hit'
 import { computeSnap } from '../engine/geometry'
@@ -15,8 +15,11 @@ type Drag =
       mode: 'move'
       ids: string[]
       start: Vec
-      originals: Map<string, { x: number; y: number }>
+      /** 起始位置 + 祖先累计旋转（组内元素要把世界位移换算回组的局部坐标） */
+      originals: Map<string, { x: number; y: number; rot: number }>
       moved: boolean
+      /** 拖动对象里有组内元素时关掉吸附（吸附用的是世界坐标包围盒） */
+      nested: boolean
     }
   | {
       mode: 'resize'
@@ -225,11 +228,18 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
 
-  const selectedSingle = (): SceneNode | null => {
+  /** 单选节点；组内元素也返回，但调用方据 parent 判断能否直接变换 */
+  const selectedSingle = (): { node: SceneNode; parent: SceneNode | null } | null => {
     const s = useEditor.getState()
     if (s.selectedIds.length !== 1) return null
     const found = findNodeInDoc(s.doc, s.selectedIds[0])
-    return found?.node ?? null
+    return found ? { node: found.node, parent: found.parent } : null
+  }
+
+  /** 只有不在组里的节点才显示 8 向手柄 / 旋转手柄 */
+  const transformTarget = (): SceneNode | null => {
+    const single = selectedSingle()
+    return single && !single.parent ? single.node : null
   }
 
   /* ---------- 指针事件 ---------- */
@@ -254,8 +264,8 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     const vp = getVp()
     const world = toWorld(vp, sp)
 
-    // 1) 手柄
-    const node = selectedSingle()
+    // 1) 手柄（组内元素不给手柄，缩放/旋转请对整组操作）
+    const node = transformTarget()
     if (node && !node.locked) {
       const handles = handlePoints(node, vp)
       const hit = handles.find((hp) => Math.hypot(hp.screen.x - sp.x, hp.screen.y - sp.y) <= 8)
@@ -288,26 +298,34 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     // 2) 命中节点
     const hit = hitTest(s.doc, world, { slop: 4 })
     if (hit) {
-      const targetId = e.altKey ? hit.path[hit.path.length - 1] : hit.path[0]
+      const deepId = hit.path[hit.path.length - 1]
+      const topId = hit.path[0]
+      // 命中链里已经有选中项（例如进入组后选中的子元素）→ 保持选择，直接拖它
+      const picked = [...hit.path].reverse().find((id) => s.selectedIds.includes(id))
       let ids = s.selectedIds
       if (e.shiftKey) {
+        const targetId = e.altKey ? deepId : topId
         const set = new Set(ids)
         if (set.has(targetId)) set.delete(targetId)
         else set.add(targetId)
         ids = Array.from(set)
         s.select(ids)
-      } else if (!ids.includes(targetId)) {
-        ids = [targetId]
+      } else if (!picked) {
+        ids = [e.altKey ? deepId : topId]
         s.select(ids)
       }
 
-      const originals = new Map<string, { x: number; y: number }>()
+      const originals = new Map<string, { x: number; y: number; rot: number }>()
       const st = useEditor.getState()
+      let nested = false
       for (const id of ids) {
-        const f = findNodeInDoc(st.doc, id)
-        if (f) originals.set(id, { x: f.node.x, y: f.node.y })
+        const entry = collectSelected(st.doc, [id])[0]
+        if (!entry) continue
+        const rot = entry.parents.reduce((a, p) => a + p.rotation, 0)
+        originals.set(id, { x: entry.node.x, y: entry.node.y, rot })
+        if (entry.parents.length) nested = true
       }
-      dragRef.current = { mode: 'move', ids, start: world, originals, moved: false }
+      dragRef.current = { mode: 'move', ids, start: world, originals, moved: false, nested }
       setCursor('move')
       return
     }
@@ -334,7 +352,7 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       const id = hit ? (e.altKey ? hit.path[hit.path.length - 1] : hit.path[0]) : null
       if (s.hoverId !== id) s.setHover(id)
 
-      const node = selectedSingle()
+      const node = transformTarget()
       let cur = 'default'
       if (node && !node.locked) {
         const hp = handlePoints(node, vp).find((p) => Math.hypot(p.screen.x - sp.x, p.screen.y - sp.y) <= 8)
@@ -364,7 +382,7 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       }
       let snapDx = 0
       let snapDy = 0
-      if (snapEnabled) {
+      if (snapEnabled && !drag.nested) {
         const rects: { x: number; y: number; w: number; h: number }[] = []
         const movingIds = new Set(drag.ids)
         for (const layer of s.doc.layers) {
@@ -391,13 +409,25 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
       }
       const ids = drag.ids
       const originals = drag.originals
+      const tx = dx + snapDx
+      const ty = dy + snapDy
       useEditor.getState().updateNodes(
         ids,
         (n) => {
           const o = originals.get(n.id)
           if (!o) return
-          n.x = Math.round(o.x + dx + snapDx)
-          n.y = Math.round(o.y + dy + snapDy)
+          // 组内元素：世界位移要反向旋转到所属组的坐标系
+          let lx = tx
+          let ly = ty
+          if (o.rot) {
+            const rad = (-o.rot * Math.PI) / 180
+            const cos = Math.cos(rad)
+            const sin = Math.sin(rad)
+            lx = tx * cos - ty * sin
+            ly = tx * sin + ty * cos
+          }
+          n.x = Math.round(o.x + lx)
+          n.y = Math.round(o.y + ly)
         },
         { history: false }
       )
@@ -477,6 +507,16 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     if (!editor || !drag) return
     const s = useEditor.getState()
 
+    // 组内元素挪动后，让所属组（以及更外层的组）重新包住内容
+    if (drag.mode === 'move' && drag.nested && drag.moved) {
+      const groups = new Set<string>()
+      for (const id of drag.ids) {
+        const entry = collectSelected(s.doc, [id])[0]
+        for (const p of entry?.parents ?? []) groups.add(p.id)
+      }
+      for (const gid of groups) useEditor.getState().fitGroupToChildren(gid)
+    }
+
     if (drag.mode === 'marquee') {
       const rect = marqueeRef.current
       marqueeRef.current = null
@@ -529,7 +569,8 @@ export function CanvasStage({ editor = true, fitMode = 'fit' }: Props) {
     if (!found) return
     const node = found.node
     if (node.kind !== 'text') {
-      s.select([hit.path[0]])
+      // 双击进入组：选中光标下最深的那个元素；顶层元素就是它自己
+      s.select([id])
       return
     }
     const vp = getVp()

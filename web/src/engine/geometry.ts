@@ -60,6 +60,26 @@ export function nodeCorners(n: SceneNode): Vec[] {
   ]
 }
 
+/** 把「节点局部坐标」沿祖先组由近到远逐层变换到世界坐标 */
+export function applyParentChain(p: Vec, parents: SceneNode[]): Vec {
+  let q = p
+  for (const a of parents) {
+    if (a.rotation) {
+      const cx = a.w / 2
+      const cy = a.h / 2
+      const dx = q.x - cx
+      const dy = q.y - cy
+      const rad = (a.rotation * Math.PI) / 180
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      q = { x: a.x + cx + dx * cos - dy * sin, y: a.y + cy + dx * sin + dy * cos }
+    } else {
+      q = { x: a.x + q.x, y: a.y + q.y }
+    }
+  }
+  return q
+}
+
 export function boundsOfPoints(pts: Vec[]): Rect {
   let minX = Infinity
   let minY = Infinity

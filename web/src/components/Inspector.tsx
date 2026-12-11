@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { collectSelected } from '../engine/render'
 import type { DataFrame, Paint, SceneNode, Style } from '../types'
 import { staticFrame } from '../engine/env'
 import { useDataStore } from '../store/data'
@@ -27,12 +28,9 @@ export function Inspector() {
   const tab = useEditor((s) => s.inspectorTab)
   const setTab = useEditor((s) => s.setInspectorTab)
 
-  const nodes = useMemo(() => {
-    const set = new Set(selectedIds)
-    const out: SceneNode[] = []
-    for (const layer of doc.layers) for (const n of layer.nodes) if (set.has(n.id)) out.push(n)
-    return out
-  }, [doc, selectedIds])
+  // 组内元素也能被选中（图层面板展开 / Alt 点击），这里递归收集
+  const entries = useMemo(() => collectSelected(doc, selectedIds), [doc, selectedIds])
+  const nodes = useMemo(() => entries.map((e) => e.node), [entries])
 
   return (
     <div className="sidebar right">
@@ -54,7 +52,7 @@ export function Inspector() {
         {nodes.length === 0 ? (
           <EmptyInspector />
         ) : nodes.length === 1 ? (
-          <SingleInspector node={nodes[0]} tab={tab} />
+          <SingleInspector node={nodes[0]} tab={tab} parents={entries[0]?.parents ?? []} />
         ) : (
           <MultiInspector nodes={nodes} tab={tab} />
         )}
@@ -79,6 +77,8 @@ function EmptyInspector() {
         <kbd>空格</kbd> 拖动画布 · <kbd>⌘ 滚轮</kbd> 缩放
         <br />
         <kbd>⌘ Z</kbd> 撤销 · <kbd>⌘ D</kbd> 复制
+        <br />
+        <kbd>⌘ G</kbd> 组合 · <kbd>⇧⌘G</kbd> 解组
       </div>
       <div className="divider" />
       <div style={{ textAlign: 'left', fontSize: 11.5, lineHeight: 2 }}>
@@ -105,7 +105,16 @@ function EmptyInspector() {
  * 单个元素
  * ------------------------------------------------------------------ */
 
-function SingleInspector({ node, tab }: { node: SceneNode; tab: string }) {
+function SingleInspector({
+  node,
+  tab,
+  parents = [],
+}: {
+  node: SceneNode
+  tab: string
+  /** 祖先组，由近到远；非空表示这是组内元素 */
+  parents?: SceneNode[]
+}) {
   const patchNode = useEditor((s) => s.patchNode)
   const updateProps = useEditor((s) => s.updateProps)
   const updateStyle = useEditor((s) => s.updateStyle)
@@ -159,6 +168,11 @@ function SingleInspector({ node, tab }: { node: SceneNode; tab: string }) {
 
       {tab === 'props' && (
         <>
+          {parents.length > 0 && (
+            <div className="hint" style={{ margin: '0 0 8px' }}>
+              <Icon name="group" size={11} /> 组内元素 · 位置相对「{parents[0].name}」；要一起缩放请选中整组（或先解组）
+            </div>
+          )}
           <Section title="位置与尺寸" actions={<IconButton icon="fit" title="重置旋转" onClick={() => setGeom({ rotation: 0 })} />}>
             <div className="field-grid">
               <div>
@@ -400,6 +414,8 @@ function MultiInspector({ nodes, tab }: { nodes: SceneNode[]; tab: string }) {
   const distribute = useEditor((s) => s.distribute)
   const reorder = useEditor((s) => s.reorder)
   const group = useEditor((s) => s.group)
+  const ungroup = useEditor((s) => s.ungroup)
+  const hasGroup = nodes.some((n) => n.kind === 'group' && (n.children?.length ?? 0) > 0)
   const updateNodes = useEditor((s) => s.updateNodes)
   const ids = nodes.map((n) => n.id)
 
@@ -439,6 +455,29 @@ function MultiInspector({ nodes, tab }: { nodes: SceneNode[]; tab: string }) {
           </div>
         </div>
       </div>
+
+      <Section title="组合">
+        <button
+          className="btn"
+          style={{ width: '100%', justifyContent: 'center' }}
+          onClick={group}
+          disabled={nodes.length < 2}
+        >
+          <Icon name="group" size={14} /> 组合为组 <span className="kbd">⌘G</span>
+        </button>
+        {hasGroup && (
+          <button
+            className="btn"
+            style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}
+            onClick={ungroup}
+          >
+            <Icon name="ungroup" size={14} /> 解散组 <span className="kbd">⇧⌘G</span>
+          </button>
+        )}
+        <div className="hint" style={{ marginTop: 8 }}>
+          组合后拖动、缩放、旋转都会带着组内元素一起变；双击组内元素可以单独选中它。
+        </div>
+      </Section>
 
       <Section title="对齐">
         <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>

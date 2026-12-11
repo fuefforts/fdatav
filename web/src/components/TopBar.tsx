@@ -1,7 +1,7 @@
 import { useEditor } from '../store/editor'
 import { goList, goView } from '../router'
 import { Icon } from './Icons'
-import { IconButton } from './ui'
+import { useHelp } from '../store/help'
 
 export function TopBar({
   onSave,
@@ -26,6 +26,18 @@ export function TopBar({
   const gridSnap = useEditor((s) => s.gridSnap)
   const setSnap = useEditor((s) => s.setSnap)
   const toggleGrid = useEditor((s) => s.toggleGrid)
+  const selectedIds = useEditor((s) => s.selectedIds)
+  const group = useEditor((s) => s.group)
+  const ungroup = useEditor((s) => s.ungroup)
+  const showHelp = useHelp((s) => s.show)
+  const hideHelp = useHelp((s) => s.hide)
+
+  const canGroup = selectedIds.length >= 2
+  const canUngroup = useEditor((s) =>
+    s.doc.layers.some((l) =>
+      l.nodes.some((n) => selectedIds.includes(n.id) && n.kind === 'group' && (n.children?.length ?? 0) > 0)
+    )
+  )
 
   const state = saveStatus === 'saving' ? 'saving' : saveStatus === 'error' ? 'error' : dirty ? 'dirty' : 'saved'
   const stateText =
@@ -59,6 +71,62 @@ export function TopBar({
       </button>
       <button className="btn ghost icon" onClick={redo} disabled={!future} title="重做 ⌘⇧Z">
         <Icon name="redo" size={16} />
+      </button>
+
+      <div style={{ width: 1, height: 22, background: 'var(--line)' }} />
+
+      <button
+        className={`btn ghost ${canGroup ? 'ready' : ''}`}
+        onClick={group}
+        disabled={!canGroup}
+        title="组合选中元素（⌘G）"
+        onMouseEnter={(e) =>
+          showHelp({
+            el: e.currentTarget,
+            delay: 420,
+            origin: 'toolbar',
+            content: {
+              kicker: '编辑',
+              title: '组合 ⌘G',
+              icon: <Icon name="group" size={16} />,
+              desc: '把选中的多个元素打成一个组：之后拖动、缩放、旋转、显隐、删除都作为整体一起生效。',
+              rows: [
+                { k: '用法', v: '选中 2 个及以上元素 → 点这个按钮（或 ⌘G）' },
+                { k: '进入组', v: '画布上双击组内元素，或 Alt + 点击' },
+              ],
+              note: '组内元素仍是独立组件：在左侧「图层」面板展开组，就能单独选中、改名、显隐。⇧⌘G 解组。',
+            },
+          })
+        }
+        onMouseLeave={hideHelp}
+      >
+        <Icon name="group" size={15} /> 组合
+      </button>
+      <button
+        className={`btn ghost ${canUngroup ? 'ready' : ''}`}
+        onClick={ungroup}
+        disabled={!canUngroup}
+        title="解散选中的组（⇧⌘G）"
+        onMouseEnter={(e) =>
+          showHelp({
+            el: e.currentTarget,
+            delay: 420,
+            origin: 'toolbar',
+            content: {
+              kicker: '编辑',
+              title: '解组 ⇧⌘G',
+              icon: <Icon name="ungroup" size={16} />,
+              desc: '把选中的组打散回原来的元素，位置会按组内的相对坐标还原成世界坐标，画面看起来不变。',
+              rows: [
+                { k: '用法', v: '选中一个组 → 点这个按钮（或 ⇧⌘G）' },
+                { k: '提示', v: '组内元素会铺回所在图层，按原来的顺序叠放' },
+              ],
+            },
+          })
+        }
+        onMouseLeave={hideHelp}
+      >
+        <Icon name="ungroup" size={15} /> 解组
       </button>
 
       <div style={{ width: 1, height: 22, background: 'var(--line)' }} />

@@ -12,6 +12,8 @@ import { DatasetsDialog } from '../components/DatasetsDialog'
 import { Icon } from '../components/Icons'
 import { goList } from '../router'
 import { makeThumbnail } from '../lib/thumbnail'
+import { collectSelected } from '../engine/render'
+import { applyParentChain } from '../engine/geometry'
 import { useSceneData } from '../hooks/useSceneData'
 import { useHelp } from '../store/help'
 
@@ -217,13 +219,13 @@ export function EditorPage({ id }: { id: string }) {
 
   const selectedInfo = useMemo(() => {
     if (!selectedIds.length) return null
-    const set = new Set(selectedIds)
-    for (const layer of doc.layers) {
-      for (const n of layer.nodes) {
-        if (set.has(n.id)) return { name: n.name, count: selectedIds.length, w: n.w, h: n.h, x: n.x, y: n.y }
-      }
-    }
-    return null
+    const entries = collectSelected(doc, selectedIds)
+    if (!entries.length) return null
+    if (entries.length > 1) return { name: '', count: selectedIds.length, w: 0, h: 0, x: 0, y: 0 }
+    const { node, parents } = entries[0]
+    // 组内元素显示它在画板上的世界坐标
+    const tl = applyParentChain({ x: node.x, y: node.y }, parents)
+    return { name: node.name, count: 1, w: node.w, h: node.h, x: tl.x, y: tl.y }
   }, [doc, selectedIds])
 
   if (loading) {
@@ -326,9 +328,14 @@ export function EditorPage({ id }: { id: string }) {
           <>
             <span className="sep" />
             <span style={{ color: 'var(--accent)' }}>
-              已选 {selectedInfo.count > 1 ? `${selectedInfo.count} 个元素` : selectedInfo.name} ·{' '}
-              {Math.round(selectedInfo.w)} × {Math.round(selectedInfo.h)} @ ({Math.round(selectedInfo.x)},{' '}
-              {Math.round(selectedInfo.y)})
+              {selectedInfo.count > 1 ? (
+                <>已选 {selectedInfo.count} 个元素</>
+              ) : (
+                <>
+                  已选 {selectedInfo.name} · {Math.round(selectedInfo.w)} × {Math.round(selectedInfo.h)} @ (
+                  {Math.round(selectedInfo.x)},{Math.round(selectedInfo.y)})
+                </>
+              )}
             </span>
           </>
         )}

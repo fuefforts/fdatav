@@ -1,6 +1,6 @@
 import type { Guide, Layer, Rect, SceneNode, ScreenDoc, Vec } from '../types'
 import type { RenderEnv } from './env'
-import { DEG, nodeAABB, nodeCorners } from './geometry'
+import { DEG, applyParentChain, boundsOfPoints, nodeAABB, nodeCorners } from './geometry'
 import { paintToStyle } from './paint'
 import { RENDERERS } from './registry'
 import { clamp, easeOutCubic } from './geometry'
@@ -232,11 +232,11 @@ function drawOverlay(
     ctx.setLineDash([])
   }
 
-  // hover 轮廓
+  // hover 轮廓（组内元素按祖先变换画，不然会飘到别的地方）
   if (overlay.hoverId && !overlay.selectedIds.includes(overlay.hoverId)) {
-    const target = findAny((doc.layers || []).flatMap((l) => (l.visible ? l.nodes : [])), overlay.hoverId)
-    if (target) {
-      const pts = nodeCorners(target).map((p) => toScreen(vp, p))
+    const entry = collectSelected(doc, [overlay.hoverId])[0]
+    if (entry) {
+      const pts = nodeWorldCorners(entry.node, entry.parents).map((p) => toScreen(vp, p))
       ctx.strokeStyle = 'rgba(46,155,255,0.75)'
       ctx.lineWidth = 1.2
       polyline(ctx, pts, true)
@@ -322,8 +322,15 @@ export function handlePoints(node: SceneNode, vp: Viewport): HandlePoint[] {
   return out
 }
 
-function drawSingleSelection(ctx: CanvasRenderingContext2D, node: SceneNode, vp: Viewport, doc: ScreenDoc) {
-  const pts = nodeCorners(node).map((p) => toScreen(vp, p))
+function drawSingleSelection(
+  ctx: CanvasRenderingContext2D,
+  entry: SelectedEntry,
+  vp: Viewport,
+  doc: ScreenDoc
+) {
+  const { node, parents } = entry
+  const corners = nodeWorldCorners(node, parents)
+  const pts = corners.map((p) => toScreen(vp, p))
   ctx.save()
   ctx.strokeStyle = ACCENT
   ctx.lineWidth = 1.5
@@ -331,8 +338,8 @@ function drawSingleSelection(ctx: CanvasRenderingContext2D, node: SceneNode, vp:
   ctx.stroke()
 
   // 尺寸标注
-  const tl = toScreen(vp, { x: nodeAABB(node).x, y: nodeAABB(node).y })
-  const ab = nodeAABB(node)
+  const ab = boundsOfPoints(corners)
+  const tl = toScreen(vp, { x: ab.x, y: ab.y })
   const label = `${Math.round(node.w)} × ${Math.round(node.h)}`
   ctx.font = '600 10px "DIN Alternate",system-ui,sans-serif'
   const tw = ctx.measureText(label).width
@@ -344,6 +351,12 @@ function drawSingleSelection(ctx: CanvasRenderingContext2D, node: SceneNode, vp:
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, tl.x + (ab.w * vp.scale) / 2, ly + 0.5)
+
+  // 组内元素：只描边 + 尺寸，不提供手柄（缩放/旋转请对整组操作或先解组）
+  if (parents.length > 0) {
+    ctx.restore()
+    return
+  }
 
   // 旋转手柄连线
   const handles = handlePoints(node, vp)
@@ -376,10 +389,10 @@ function drawSingleSelection(ctx: CanvasRenderingContext2D, node: SceneNode, vp:
   ctx.restore()
 }
 
-function drawMultiSelection(ctx: CanvasRenderingContext2D, nodes: SceneNode[], vp: Viewport) {
-  const union = nodes.reduce(
-    (acc, n) => {
-      const a = nodeAABB(n)
+function drawMultiSelection(ctx: CanvasRenderingContext2D, entries: SelectedEntry[], vp: Viewport) {
+  const union = entries.reduce(
+    (acc, e) => {
+      const a = boundsOfPoints(nodeWorldCorners(e.node, e.parents))
       return {
         x: Math.min(acc.x, a.x),
         y: Math.min(acc.y, a.y),
@@ -397,14 +410,14 @@ function drawMultiSelection(ctx: CanvasRenderingContext2D, nodes: SceneNode[], v
   ctx.setLineDash([5, 3])
   ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y)
   ctx.setLineDash([])
-  for (const n of nodes) {
-    const pts = nodeCorners(n).map((p) => toScreen(vp, p))
+  for (const e of entries) {
+    const pts = nodeWorldCorners(e.node, e.parents).map((p) => toScreen(vp, p))
     ctx.strokeStyle = 'rgba(46,155,255,0.45)'
     ctx.lineWidth = 1
     polyline(ctx, pts, true)
     ctx.stroke()
   }
-  const label = `${nodes.length} 个元素`
+  const label = `${entries.length} 个元素`
   ctx.font = '600 10px "HarmonyOS Sans SC",system-ui,sans-serif'
   const tw = ctx.measureText(label).width
   ctx.fillStyle = 'rgba(46,155,255,0.92)'
@@ -484,8 +497,8 @@ function drawRulers(ctx: CanvasRenderingContext2D, doc: ScreenDoc, vp: Viewport,
   const sel = collectSelected(doc, opts.overlay.selectedIds)
   if (sel.length) {
     const union = sel.reduce(
-      (acc, n) => {
-        const a = nodeAABB(n)
+      (acc, e) => {
+        const a = boundsOfPoints(nodeWorldCorners(e.node, e.parents))
         return {
           x: Math.min(acc.x, a.x),
           y: Math.min(acc.y, a.y),
@@ -547,14 +560,30 @@ function findAny(nodes: SceneNode[], id: string): SceneNode | null {
   return null
 }
 
-export function collectSelected(doc: ScreenDoc, ids: string[]): SceneNode[] {
+export interface SelectedEntry {
+  node: SceneNode
+  /** 祖先组，由近到远；用于把组内元素换算到世界坐标 */
+  parents: SceneNode[]
+}
+
+export function collectSelected(doc: ScreenDoc, ids: string[]): SelectedEntry[] {
   if (!ids.length) return []
   const set = new Set(ids)
-  const out: SceneNode[] = []
-  for (const layer of doc.layers) {
-    for (const n of layer.nodes) {
-      if (set.has(n.id)) out.push(n)
+  const out: SelectedEntry[] = []
+  const walk = (nodes: SceneNode[], parents: SceneNode[]) => {
+    for (const n of nodes) {
+      if (set.has(n.id)) {
+        out.push({ node: n, parents })
+        continue
+      }
+      if (n.children?.length) walk(n.children, [n, ...parents])
     }
   }
+  for (const layer of doc.layers) walk(layer.nodes, [])
   return out
+}
+
+/** 节点在世界坐标里的四个角（组内元素会带上祖先变换） */
+export function nodeWorldCorners(node: SceneNode, parents: SceneNode[] = []): Vec[] {
+  return nodeCorners(node).map((p) => applyParentChain(p, parents))
 }

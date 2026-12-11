@@ -109,7 +109,7 @@ function fmtInterval(ms: number): string {
 
 export function nodeHelp(
   node: SceneNode,
-  ctx: { layerName?: string; datasets?: Dataset[] } = {}
+  ctx: { layerName?: string; datasets?: Dataset[]; parentName?: string } = {}
 ): HelpContent {
   const info = kindInfo(node.kind)
   const rows: HelpRow[] = [
@@ -144,12 +144,23 @@ export function nodeHelp(
   if (node.opacity < 1) state.push(`不透明度 ${Math.round(node.opacity * 100)}%`)
   rows.push({ k: '状态', v: state.join(' · ') })
 
+  const scope = [ctx.layerName, ctx.parentName ? `${ctx.parentName} 内` : null, info.group ?? '元素']
+    .filter(Boolean)
+    .join(' · ')
+
+  const note =
+    node.kind === 'group'
+      ? '拖动 / 缩放 / 旋转会带上组内所有元素；双击组内元素或 Alt + 点击可进入组，左侧「图层」面板能展开看组内清单。'
+      : info.use
+        ? `常见用法：${info.use}`
+        : undefined
+
   return {
-    kicker: ctx.layerName ? `${ctx.layerName} · ${info.group ?? '元素'}` : info.group ?? '元素',
+    kicker: scope,
     title: node.name,
     icon: <KindIcon kind={node.kind} size={16} />,
     desc: info.desc,
     rows,
-    note: info.use ? `常见用法：${info.use}` : undefined,
+    note,
   }
 }
